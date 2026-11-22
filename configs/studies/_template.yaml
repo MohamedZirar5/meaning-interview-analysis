@@ -1,0 +1,37 @@
+# Template for a new interview study.
+# Copy this file to configs/studies/<your_study>.yaml and fill it in.
+# Nothing study-specific should be hardcoded in src/, it all goes here.
+
+name: my_study
+description: ""
+
+# where the raw files live (relative to data/, which is gitignored)
+data_dir: raw/my_study
+
+# the conditions you want to compare (2 or more)
+conditions: []
+
+# within-subject design? (each participant does every condition)
+within_subject: true
+
+# column names in your transcript files -> our internal names
+columns:
+  participant: ""
+  condition: ""
+  session_order: ""     # 1st, 2nd... interview of the participant (can be empty)
+  speaker: ""
+  text: ""
+  previous_turn: ""     # last sentence of the interviewer, if you have it
+  start_time: ""        # optional, for latency stuff
+
+# diarization labels
+speakers:
+  unknown_label: UNKNOWN
+  # how to tell participant from interviewer, if the labels are not fixed
+  auto_detect_roles: true
+
+# filler answers we drop during cleaning
+fillers: []
+
+# experiences / dimensions for the LLM coding (see docs/coding_protocol.md)
+coding_dimensions: []

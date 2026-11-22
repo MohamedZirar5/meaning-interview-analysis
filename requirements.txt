@@ -1,0 +1,28 @@
+# Core stuff. Versions are loose on purpose for now, we'll pin them
+# before the final submission. Keep in sync with pyproject.toml.
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+scikit-learn>=1.4
+statsmodels>=0.14        # mixedlm
+pyyaml>=6.0
+
+# text / embeddings
+sentence-transformers>=2.7   # all-MiniLM-L6-v2 for now
+spacy>=3.7                   # verbs, tenses, passive voice...
+
+# LLM coding (local model via Ollama, see configs/llm.yaml)
+ollama>=0.3
+
+# knowledge graph - not sure yet what the lab pipeline uses, check with them
+networkx>=3.2
+
+# plots + notebooks
+matplotlib>=3.8
+seaborn>=0.13
+jupyter
+
+# dev
+pytest
+ruff
+nbstripout

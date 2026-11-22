@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "interview-analysis"
+version = "0.0.1"
+description = "Reusable tools to compare conditions in qualitative interview studies (first case: Sync vs Async)."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Mohamed" },
+    { name = "Ema" },
+    { name = "Christophe" },
+]
+# keep in sync with requirements.txt
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+    "statsmodels>=0.14",
+    "pyyaml>=6.0",
+    "sentence-transformers>=2.7",
+    "spacy>=3.7",
+    "networkx>=3.2",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+]
+
+[project.optional-dependencies]
+llm = ["ollama>=0.3"]
+dev = ["pytest", "ruff", "nbstripout", "jupyter"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,20 @@
+# Settings for the context-aware LLM coding (Ema's idea).
+# Local model only: the interviews must not leave our machines.
+
+provider: ollama
+model: qwen2.5:7b          # TODO pick the model + fix the exact version
+temperature: 0
+n_repeats: 3               # run several times to check stability (Törnberg 2024)
+
+context:
+  previous_exchanges: 2    # 1 or 2 previous Q/A pairs
+  use_interview_summary: true
+
+scoring:
+  scale: [0, 4]
+  status: [lived, hypothetical, denied]
+  return_quote: true
+
+validation:
+  n_human_coded: 50        # approx, to be confirmed
+  n_coders: 2

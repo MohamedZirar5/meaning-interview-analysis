@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------
+# DATA - never commit interview data, transcripts or audio.
+# Everything under data/ and outputs/ stays local.
+# ---------------------------------------------------------------
+data/
+outputs/
+
+# extra safety in case someone saves a file in the wrong place
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.csv
+*.tsv
+*.parquet
+*.xlsx
+*.pkl
+*.jsonl
+# (if you *really* need a small non-sensitive csv in the repo: git add -f)
+
+# secrets / API keys
+.env
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# envs
+.venv/
+venv/
+env/
+.conda/
+
+# notebooks
+.ipynb_checkpoints/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
