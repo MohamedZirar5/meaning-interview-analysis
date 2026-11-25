@@ -13,18 +13,20 @@ conditions: [sync, async]
 within_subject: true
 
 columns:
-  participant: participant_id    # TODO check real name
-  condition: condition           # TODO check real name
-  session_order: trial           # TODO check real name (1 or 2)
+  # the first three come from the filename (VM05-1-Sync...), not the json
+  participant: participant_id
+  condition: condition
+  session_order: trial # 1 or 2
   speaker: speaker
   text: text
   previous_turn: previous_other
-  start_time: start              # TODO check if we have timestamps
+  start_time: start # seconds
+  end_time: end
 
 speakers:
   unknown_label: UNKNOWN
-  # SPEAKER_00 is the participant in only 41/78 interviews, so roles
-  # have to be detected per interview
+  # SPEAKER_00 is not always the experimenter (about half the recordings
+  # are flipped), so roles have to be detected per interview
   auto_detect_roles: true
 
 fillers:
