@@ -4,13 +4,13 @@ ML4Science project (CS-433, EPFL), project 2. Team: Mohamed, Ema, Christophe.
 
 ## Goal
 
-We have interviews from a within-subject study: every participant does a **Sync** and an **Async** session and is interviewed after each one, using the same interview grid. The question is whether people describe their experience differently depending on the condition.
+We have interviews from a within-subject study: every participant does a **CONDITION_A** and a **CONDITION_B** session and is interviewed after each one, using the same interview grid. The question is whether people describe their experience differently depending on the condition.
 
-So far the answer is "not visibly". The existing pipeline (word/phrase analysis + knowledge graph) and our first tries (lexicon, density, embeddings, clustering) don't separate Sync from Async. The one clear signal is an **order effect**: people talk more about the body and floating after the 1st session, and more about the visual scene after the 2nd (often comparing it with the first: "this time", "last time"...).
+So far the answer is "not visibly". The existing pipeline (word/phrase analysis + knowledge graph) and our first tries (lexicon, density, embeddings, clustering) don't separate CONDITION_A from CONDITION_B. The one clear signal is an **order effect**: people talk more about the body and floating after the 1st session, and more about the visual scene after the 2nd (often comparing it with the first: "this time", "last time"...).
 
 Our working hypothesis is that differences between people are much bigger than differences between conditions, and that phrases taken out of context lose too much meaning. Each idea below tries to work around one of those two problems.
 
-We try to keep the code **generic**: nothing about Sync/Async is hardcoded, it all lives in a study config. Sync/Async is just the first study we plug in.
+We try to keep the code **generic**: nothing about the conditions is hardcoded, it all lives in a study config. Sync/Async is just the first study we plug in.
 
 ## Status of the ideas
 
