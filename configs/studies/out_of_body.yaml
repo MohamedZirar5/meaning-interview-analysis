@@ -1,0 +1,69 @@
+# Second study: VR out-of-body illusion (LNCO, rotating chair + VR headset).
+# One interview per participant, done after all the trials. The experimenter
+# replays each kind of trial and asks about it, always in the same order, so
+# condition and position in the interview are the same thing here.
+
+name: out_of_body
+description: >
+  Each participant does every condition in one session, then one interview
+  where the experimenter goes through the conditions one by one (cued recall):
+  transverse, sagittal, then vestibular only (fixation cross).
+
+data_dir: raw/out_of_body
+
+conditions: [transverse, sagittal, vestibular]
+within_subject: true
+
+columns:
+  participant: participant_id # from the file name (0005.WAV)
+  condition: condition # not in the files, comes from the cuts file below
+  session_order: "" # only one interview per participant
+  speaker: speaker
+  text: text
+  previous_turn: previous_other
+  start_time: start # seconds
+  end_time: end
+
+filename_pattern: '^(?P<participant>\d+)\.'
+condition_labels: {}
+
+# The files don't say which part of the interview is about which condition, so
+# we keep the start time of each part in a cuts file next to the data (it has
+# interview quotes in it, so it stays local). Notebook 04 writes a first draft
+# from the experimenter's words, then someone has to check it by hand.
+condition_cuts: condition_cuts.yaml
+
+# all the parts an interview can have, in the order they come. The *_static ones
+# are the same visual but the chair never rotates, intro and general are not
+# about one condition.
+parts: [intro, transverse, transverse_static, sagittal, sagittal_static, vestibular, general]
+
+# words of the experimenter that usually start a part, only used for the draft.
+# The anchor is found first (it's the most reliable cue), then the parts before
+# it are searched before it and the others after it.
+part_cues:
+  anchor: vestibular
+  transverse_static: "never (move|start|rotat|spin)|not (rotat|spin|mov)|(doesn|don|didn)'?t (move|rotate|spin)|without (the )?(rotat|spin|chair)"
+  sagittal: "something different|different (visual|animation|view|thing)|see .{0,30}different|the other (visual|animation|trial|one)|upward|backward|up and back"
+  sagittal_static: "never (move|start|rotat|spin)|not (rotat|spin|mov)|(doesn|don|didn)'?t (move|rotate|spin)|without (the )?(rotat|spin|chair)"
+  vestibular: "cross|fixation"
+  general: "first half|questionnaire|\\brat(e|ed|ing)\\b|all the questions|most of the questions"
+
+speakers:
+  unknown_label: UNKNOWN
+  # the data README says SPEAKER_00 is always the experimenter, but it's not
+  # true in every recording (e.g. 0016), so detect it per interview
+  auto_detect_roles: true
+
+fillers:
+  - yeah
+  - yes
+  - okay
+  - ok
+  - mm-hmm
+  - mhm
+  - uh
+  - um
+  - right
+
+coding_dimensions: []
