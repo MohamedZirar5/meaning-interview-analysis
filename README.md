@@ -28,7 +28,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | idea |
 | 4. Clean the input: UNKNOWN turns, filler answers, check length effect | Mohamed | `preprocessing/cleaning.py`, `analysis/checks.py` | idea |
 | Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
-| Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | idea |
+| Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | in progress |
 | Human validation of the LLM scores | Ema + everyone | `llm_coding/validation.py` | idea |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 | Vocal / audio features | ? | — | later, if we have time |
