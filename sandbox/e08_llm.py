@@ -59,6 +59,12 @@ def main():
         turns = turns[turns['n_words'] >= 5].reset_index(drop=True)
         print(study, len(turns), 'turns', flush=True)
         for key, question in QUESTIONS.items():
+            # each rating is saved as soon as it's done, so a killed run can resume
+            part_file = CACHE / f'{study}_llm_{key}.npy'
+            if part_file.exists():
+                turns[f'llm:{key}'] = np.load(part_file)
+                print(f'  {key}: loaded from {part_file.name}', flush=True)
+                continue
             prompts = []
             for _, r in turns.iterrows():
                 context = f'Interviewer: {clip(r["prev_text"], 60)}\n' if r['prev_role'] == 'interviewer' else ''
@@ -77,6 +83,7 @@ def main():
                     scores[idx] = p @ np.arange(1, 6)
                     if i % 160 == 0:
                         print(f'  {key} {i}/{len(prompts)}', flush=True)
+            np.save(part_file, scores)
             turns[f'llm:{key}'] = scores
         turns.to_pickle(CACHE / f'{study}_turns_llm.pkl')
         print(turns[['llm:pleasant', 'llm:intense', 'speech:score', 'tweet:valence']].corr().round(2), flush=True)
