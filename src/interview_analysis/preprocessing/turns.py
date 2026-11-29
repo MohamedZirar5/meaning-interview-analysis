@@ -87,15 +87,19 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Merge transcription segments into turns.")
     parser.add_argument("data_dir", help="folder with the *.transcription.json files")
-    parser.add_argument("out", help="output file, .csv or .pkl (keep it under data/)")
     parser.add_argument("--study", help="study config name, e.g. sync_async (to skip unknown_label)")
+    parser.add_argument("--out", help="output .csv or .pkl, default data/interim/<study>/turns.csv")
     args = parser.parse_args()
+
+    repo = Path(__file__).parents[3]
+    out = Path(args.out or repo / "data" / "interim" / (args.study or "default") / "turns.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
 
     skip = []
     if args.study:
         import yaml
 
-        config_path = Path(__file__).parents[3] / "configs" / "studies" / f"{args.study}.yaml"
+        config_path = repo / "configs" / "studies" / f"{args.study}.yaml"
         with open(config_path, encoding="utf-8") as f:
             unknown = yaml.safe_load(f).get("speakers", {}).get("unknown_label")
         if unknown:
@@ -103,8 +107,9 @@ if __name__ == "__main__":
 
     segments = load_segments(args.data_dir)
     turns = build_turns(segments, skip_speakers=skip)
-    if args.out.endswith(".pkl"):
-        turns.to_pickle(args.out)
+    if out.suffix == ".pkl":
+        turns.to_pickle(out)
     else:
-        turns.to_csv(args.out, index=False)
+        turns.to_csv(out, index=False)
     print(f"{len(segments)} segments -> {len(turns)} turns, {turns['recording'].nunique()} recordings")
+    print(f"saved to {out}")
