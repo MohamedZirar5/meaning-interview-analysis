@@ -10,6 +10,9 @@ pyyaml>=6.0
 # text / embeddings
 sentence-transformers>=2.7   # all-MiniLM-L6-v2 for now
 spacy>=3.7                   # verbs, tenses, passive voice...
+torch
+transformers                 # cardiffnlp/twitter-roberta-base-sentiment-latest
+vaderSentiment
 
 # LLM coding (local model via Ollama, see configs/llm.yaml)
 ollama>=0.3

@@ -24,6 +24,12 @@ columns:
   previous_turn: ""     # last sentence of the interviewer, if you have it
   start_time: ""        # optional, for latency stuff
 
+# if participant / order / condition are in the file name and not in a column:
+# a regex with named groups (participant, order, condition), else leave empty
+filename_pattern: ""
+# value found in the file -> condition name in `conditions`, e.g. {A: control, B: test}
+condition_labels: {}
+
 # diarization labels
 speakers:
   unknown_label: UNKNOWN
