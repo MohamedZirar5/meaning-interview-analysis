@@ -14,6 +14,18 @@ data_dir: raw/sync_async
 conditions: [sync, async]
 within_subject: true
 
+# column names of the segment / turn tables (preprocessing/turns.py, notebooks)
+columns:
+  # the first three come from the filename (VM05-1-Sync...), not the json
+  participant: participant_id
+  condition: condition
+  session_order: trial # 1 or 2
+  speaker: speaker
+  text: text
+  previous_turn: previous_other
+  start_time: start # seconds
+  end_time: end
+
 # Layout of the transcript files: one JSON file per speaker per recording,
 # e.g. VM05/VM05-1-Sync.WAV.SPEAKER_00.transcription.json
 # Condition and order are ONLY in the file name.
@@ -34,8 +46,8 @@ files:
 speakers:
   unknown_label: UNKNOWN
   drop_unknown: true        # UNKNOWN turns can be either person, we leave them out
-  # SPEAKER_00 is the participant in only 41/78 interviews, so roles are
-  # detected per recording (see preprocessing/transcripts.py).
+  # SPEAKER_00 is not always the experimenter (flipped in about half the recordings:
+  # participant in 41/78), so roles are detected per recording (preprocessing/transcripts.py)
   auto_detect_roles: true
   # manual fixes: "<participant>-<order>-<condition>[_<part>]": <speaker label of the participant>
   participant_overrides: {}
