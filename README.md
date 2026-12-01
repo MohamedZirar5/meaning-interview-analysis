@@ -32,8 +32,8 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | idea |
 | Linguistic features: latency, think vs see, tenses, metaphors, active/passive | Christophe | `features/linguistic.py` | idea |
 | 1. Remove each participant's baseline (sentiment, then words used) | Mohamed | `notebooks/01_mohamed_within-participant.ipynb` (sentiment), `notebooks/02_mohamed_within-participant-tfidf.ipynb` (TF-IDF) → `features/baseline.py` | explored: sentiment no effect; words order yes / condition no |
-| 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | idea |
-| 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | idea |
+| 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | explored |
+| 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | explored |
 | 4. Sentiment with a model fine-tuned on transcribed speech (CMU-MOSEI) | Mohamed | `notebooks/03_mohamed_speech-sentiment.ipynb` | explored: better on speech, still no condition effect |
 | Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
 | Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | idea |
