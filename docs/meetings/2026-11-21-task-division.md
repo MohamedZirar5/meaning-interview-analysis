@@ -6,9 +6,9 @@ End of the week: everyone does a small presentation of their work + short discus
 
 ## Mohamed
 
-- [ ] Tester l'approche par condition pour chaque participant
-- [ ] Calculer une différence sync/async par participant et faire une analyse de groupe sur cette différence
-- [ ] Tester un différent modèle ?
+- [x] Tester l'approche par condition pour chaque participant
+- [x] Calculer une différence sync/async par participant et faire une analyse de groupe sur cette différence
+- [x] Tester un différent modèle ?
 - [ ] Analyse par thème (maybe use the context part from Ema's idea for the thematic split?)
 
 ## Ema

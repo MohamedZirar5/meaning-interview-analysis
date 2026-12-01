@@ -23,6 +23,14 @@ columns:
   start_time: start # seconds
   end_time: end
 
+# regex on the recording name, the named groups give participant / order / condition
+# e.g. VM05-1-Sync.WAV (split recordings like VM19-2-Sync_2 end up in the same interview)
+filename_pattern: '^VM(?P<participant>\d+)-(?P<order>\d)-(?P<condition>[A-Za-z]+)'
+# value in the file name -> condition name used in `conditions`
+condition_labels:
+  Sync: sync
+  Async: async
+
 speakers:
   unknown_label: UNKNOWN
   # SPEAKER_00 is not always the experimenter (about half the recordings

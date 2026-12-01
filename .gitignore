@@ -2,7 +2,7 @@
 # DATA - never commit interview data, transcripts or audio.
 # Everything under data/ and outputs/ stays local.
 # ---------------------------------------------------------------
-data/
+data*/
 outputs/
 
 # extra safety in case someone saves a file in the wrong place
