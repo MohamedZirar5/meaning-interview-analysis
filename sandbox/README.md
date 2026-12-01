@@ -16,6 +16,7 @@ Run in order: e01 (scores + embeddings, ~10 min), then any of e02-e08, then e99.
 | e06_mixed.py | mixed models on segments (condition + order / position + participant) |
 | e07_cuts.py | embedding based cuts for data2 vs the keyword draft, tests rerun with them |
 | e08_llm.py | local Qwen2.5-1.5B rating pleasantness and intensity of each answer, with the question as context |
+| e09_checks.py | follow-up checks : order split for Sync/Async, LLM tests + answer length check for data2, words behind the data2 contrasts |
 | e99_summary.py | every paired test in one table, one FDR per study |
 
 Tests are always within participant (paired, one value per participant and condition).
@@ -25,7 +26,7 @@ dz >= 0.47 (80% power), with 19 dz >= 0.68, with 9 dz >= 1.07.
 
 ## Results
 
-See the report in the conversation, the tables are in outputs/sandbox/*.csv.
+Written up in notebooks/05_mohamed_sandbox-results.ipynb, the tables are in outputs/sandbox/*.csv.
 
 Notes:
 - data2 transcription.json segments are whole turns (up to 700 words) and notebook 04
