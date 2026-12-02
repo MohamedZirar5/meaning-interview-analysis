@@ -1,9 +1,9 @@
 """Command line for the LLM coding pipeline.
 
-    python -m interview_analysis.llm_coding prepare   --study sync_async
-    python -m interview_analysis.llm_coding summarize --study sync_async --limit 1
+    python -m interview_analysis.llm_coding prepare   --study sync_async [--data-dir data]
+    python -m interview_analysis.llm_coding summarize --study sync_async --limit-interviews 1
     python -m interview_analysis.llm_coding score     --study sync_async --limit 20
-    python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-sync
+    python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
     python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
 
 Outputs go to outputs/<study>/ (gitignored). Every stage skips what is already done,
@@ -13,10 +13,14 @@ so you can stop with Ctrl-C and start again.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from pathlib import Path
 
-from interview_analysis.config import load_llm_config, load_study, study_outputs_dir
+from interview_analysis.config import (
+    load_llm_config,
+    load_study,
+    study_data_dir,
+    study_outputs_dir,
+)
 from interview_analysis.llm_coding.io import read_jsonl, write_jsonl
 from interview_analysis.llm_coding.prompts import render_codebook, summary_prompt_version
 
@@ -29,20 +33,39 @@ def _paths(study: dict) -> dict[str, Path]:
 
 def cmd_prepare(args, study, llm_cfg) -> None:
     from interview_analysis.preprocessing.qa_pairs import build_qa_pairs
-    from interview_analysis.preprocessing.transcripts import load_interviews
+    from interview_analysis.preprocessing.turns import (
+        PARTICIPANT,
+        add_metadata,
+        add_roles,
+        build_turns,
+        clean_turns,
+        load_segments,
+    )
 
-    interviews = load_interviews(study)
-    pairs = [p for iv in interviews for p in build_qa_pairs(iv, study)]
-    write_jsonl(_paths(study)["qa"], pairs)
+    data_dir = Path(args.data_dir) if args.data_dir else study_data_dir(study)
+    if not data_dir.exists():
+        raise SystemExit(f"no data at {data_dir}: see data_dir in the study config, "
+                         "or pass --data-dir")
+    unknown = study.get("speakers", {}).get("unknown_label")
+    fillers = study.get("fillers", [])
+    turns = build_turns(load_segments(data_dir), skip_speakers=[unknown] if unknown else [])
+    turns = add_roles(add_metadata(turns, study), study)
+    pairs = build_qa_pairs(clean_turns(turns, fillers), fillers)
+    write_jsonl(_paths(study)["qa"], pairs.to_dict("records"))
 
-    # counts only, no text: safe to share in a meeting
-    labels = Counter(r["participant_label"] for iv in interviews for r in iv.roles.values())
-    methods = Counter(r["method"] for iv in interviews for r in iv.roles.values())
-    n_fill = sum(p["is_filler"] for p in pairs)
-    print(f"{len(interviews)} interviews, {len(pairs)} answers "
-          f"({n_fill} fillers, {len(pairs) - n_fill} to score)")
-    print(f"participant label per recording: {dict(labels)}")
-    print(f"role detection method: {dict(methods)}")
+    # counts and recording names only, no text: safe to share in a meeting
+    speakers = turns.drop_duplicates(["recording", "speaker"])
+    with_role = set(speakers.loc[speakers["role"].notna(), "recording"])
+    no_role = speakers[speakers["role"].isna()]
+    single = sorted(set(no_role["recording"]) - with_role)
+    extra = sorted(set(no_role["recording"]) & with_role)
+    participant = speakers.loc[speakers["role"] == PARTICIPANT, "speaker"].value_counts()
+    n_fill = int(pairs["is_filler"].sum())
+    print(f"{turns['recording'].nunique()} recordings, {pairs['interview_id'].nunique()} "
+          f"interviews, {len(pairs)} answers ({n_fill} fillers, {len(pairs) - n_fill} to score)")
+    print(f"participant speaker label per recording: {participant.to_dict()}")
+    print(f"left out, single speaker: {single}")
+    print(f"extra speaker left out: {extra}")
     print(f"-> {_paths(study)['qa']}")
 
 
@@ -130,6 +153,9 @@ def main() -> None:
         p = sub.add_parser(name)
         p.add_argument("--study", required=True, help="name in configs/studies/ or a yaml path")
         p.add_argument("--llm-config", default=None, help="default configs/llm.yaml")
+        if name == "prepare":
+            p.add_argument("--data-dir", help="folder with the transcripts, "
+                           "default: data_dir of the study config")
         if name in ("summarize", "score"):
             p.add_argument("--model", help="override the model, e.g. qwen2.5:7b")
             p.add_argument("--interview", action="append", help="interview id (repeatable)")
@@ -140,7 +166,7 @@ def main() -> None:
                            help="0 = main run; 1, 2... = stability runs (other seed, temp)")
             p.add_argument("--answers", help="text file with one answer_id per line")
         if name == "review":
-            p.add_argument("--interview", required=True, help="e.g. VM05-1-sync")
+            p.add_argument("--interview", required=True, help="e.g. VM05-1-Sync")
             p.add_argument("--model", action="append",
                            help="only these models (repeatable); default: all")
     args = ap.parse_args()

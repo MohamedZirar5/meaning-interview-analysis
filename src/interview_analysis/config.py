@@ -37,7 +37,7 @@ def load_study(name_or_path: str | Path) -> dict[str, Any]:
     if path.suffix not in (".yaml", ".yml"):
         path = CONFIG_DIR / "studies" / f"{name_or_path}.yaml"
     cfg = _read_yaml(path)
-    for key in ("name", "data_dir", "conditions", "files"):
+    for key in ("name", "data_dir", "conditions"):
         if key not in cfg:
             raise KeyError(f"study config {path} is missing '{key}'")
     return cfg

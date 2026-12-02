@@ -4,13 +4,21 @@ ML4Science project (CS-433, EPFL), project 2. Team: Mohamed, Ema, Christophe.
 
 ## Goal
 
-We have interviews from a within-subject study: every participant does a **CONDITION_A** and a **CONDITION_B** session and is interviewed after each one, using the same interview grid. The question is whether people describe their experience differently depending on the condition.
+This repo is a toolkit to analyse interviews from within-subject studies. In this kind of study every participant goes through each condition and is interviewed after each session, with the same interview grid. We want to find out, with ML and NLP methods, whether people describe their experience differently from one condition to the other, and if so how.
 
-So far the answer is "not visibly". The existing pipeline (word/phrase analysis + knowledge graph) and our first tries (lexicon, density, embeddings, clustering) don't separate CONDITION_A from CONDITION_B. The one clear signal is an **order effect**: people talk more about the body and floating after the 1st session, and more about the visual scene after the 2nd (often comparing it with the first: "this time", "last time"...).
+The idea is to have one pipeline that any study can plug into: load the transcripts, fix and clean the speaker turns, extract features (sentiment, words, embeddings, linguistic markers, LLM-coded experiences), then compare conditions while taking the participant and the session order into account. Nothing about a specific study is hardcoded, it all lives in a study config. The Sync/Async study is the first one we use, but it shouldn't be the last.
 
-Our working hypothesis is that differences between people are much bigger than differences between conditions, and that phrases taken out of context lose too much meaning. Each idea below tries to work around one of those two problems.
+Concretely we want to end up with:
 
-We try to keep the code **generic**: nothing about the conditions is hardcoded, it all lives in a study config. Sync/Async is just the first study we plug in.
+- a reusable preprocessing step (speaker roles, cleaning, question/answer pairs)
+- a set of features that can be computed on any study
+- analyses that compare conditions within each participant instead of mixing everyone together
+- a context-aware LLM coding of the answers, checked against human coding
+- results that can be added to the existing knowledge graph
+
+## Where we are
+
+On the Sync/Async data, the existing pipeline (word/phrase analysis + knowledge graph) and our first tries don't separate the two conditions. The clear signal so far is an order effect: what people talk about changes between their 1st and 2nd session. Our current guess is that differences between people are much bigger than differences between conditions, and that phrases lose a lot of meaning out of context. The ideas below mostly try to work around those two problems. Details in [docs/ideas.md](docs/ideas.md).
 
 ## Status of the ideas
 
@@ -23,10 +31,10 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | Topic clustering (K-Means, 6 themes) → order effect | Christophe | `analysis/topics.py` | explored |
 | LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | idea |
 | Linguistic features: latency, think vs see, tenses, metaphors, active/passive | Christophe | `features/linguistic.py` | idea |
-| 1. Remove each participant's baseline before clustering | Mohamed | `features/baseline.py` | idea |
-| 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | idea |
-| 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | idea |
-| 4. Clean the input: UNKNOWN turns, filler answers, check length effect | Mohamed | `preprocessing/cleaning.py`, `analysis/checks.py` | idea |
+| 1. Remove each participant's baseline (sentiment, then words used) | Mohamed | `notebooks/01_mohamed_within-participant.ipynb` (sentiment), `notebooks/02_mohamed_within-participant-tfidf.ipynb` (TF-IDF) → `features/baseline.py` | explored: sentiment no effect; words order yes / condition no |
+| 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | explored |
+| 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | explored |
+| 4. Sentiment with a model fine-tuned on transcribed speech (CMU-MOSEI) | Mohamed | `notebooks/03_mohamed_speech-sentiment.ipynb` | explored: better on speech, still no condition effect |
 | Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
 | Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | in progress |
 | Human validation of the LLM scores | Ema + everyone | `llm_coding/validation.py` | idea |
@@ -41,7 +49,7 @@ Roughly (this will move as we go):
 
 ```
 configs/        study configs (one yaml per study) + LLM settings
-docs/           ideas, data notes, coding protocol, literature, meeting notes
+docs/           ideas, data notes, literature, meeting notes
 notebooks/      explorations (one person, one idea per notebook)
 src/interview_analysis/
     preprocessing/   speakers, cleaning, question/answer pairs
