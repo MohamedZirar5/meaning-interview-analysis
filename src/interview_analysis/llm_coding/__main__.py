@@ -16,6 +16,7 @@ import argparse
 from pathlib import Path
 
 from interview_analysis.config import (
+    inside_repo,
     load_llm_config,
     load_study,
     study_data_dir,
@@ -42,7 +43,7 @@ def cmd_prepare(args, study) -> None:
         load_segments,
     )
 
-    data_dir = Path(args.data_dir) if args.data_dir else study_data_dir(study)
+    data_dir = inside_repo(args.data_dir) if args.data_dir else study_data_dir(study)
     if not data_dir.exists():
         raise SystemExit(f"no data at {data_dir}: see data_dir in the study config, "
                          "or pass --data-dir")
@@ -110,7 +111,7 @@ def cmd_score(args, study, llm_cfg) -> None:
                                summary_prompt_version(study, llm_cfg))
     answer_ids = None
     if args.answers:
-        lines = Path(args.answers).read_text(encoding="utf-8").splitlines()
+        lines = inside_repo(args.answers, (".txt",)).read_text(encoding="utf-8").splitlines()
         answer_ids = {line.strip() for line in lines if line.strip()}
     n = score_answers(pairs, study, llm_cfg, chat, _paths(study)["scores"], summaries,
                       run=args.run, answer_ids=answer_ids,

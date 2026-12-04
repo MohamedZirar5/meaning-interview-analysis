@@ -26,11 +26,22 @@ def outputs_root() -> Path:
     return Path(os.environ.get("INTERVIEW_OUTPUTS_ROOT", REPO_ROOT / "outputs"))
 
 
+def inside_repo(path: str | Path, suffixes: tuple[str, ...] | None = None) -> Path:
+    """Check a path given on the command line: it has to stay inside the repo.
+
+    ".." is removed but symlinks are not followed, so data/ can still be a link to the
+    lab's folder. suffixes: allowed file extensions, None for any (e.g. a folder).
+    """
+    path = Path(os.path.abspath(path))
+    if not path.is_relative_to(REPO_ROOT):
+        raise ValueError(f"{path}: has to be inside the repo ({REPO_ROOT})")
+    if suffixes is not None and path.suffix not in suffixes:
+        raise ValueError(f"{path}: has to be a {' or '.join(suffixes)} file")
+    return path
+
+
 def _read_yaml(path: Path) -> dict[str, Any]:
-    # paths can come from the command line: only read yaml files that are inside the repo
-    path = Path(path).resolve()
-    if path.suffix not in (".yaml", ".yml") or not path.is_relative_to(REPO_ROOT.resolve()):
-        raise ValueError(f"{path}: config files must be .yaml files inside the repo")
+    path = inside_repo(path, (".yaml", ".yml"))
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
