@@ -27,6 +27,9 @@ outputs/
 # personal notes / todo lists (local only)
 todo/
 docs/data.md
+docs/topic_exploration.md
+docs/topic_exploration_progress.md
+docs/topic_exploration_summary.md
 
 # Claude Code files (local only)
 .claude/

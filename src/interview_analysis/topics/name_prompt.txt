@@ -1,0 +1,24 @@
+You help with a thematic analysis of research interviews. Participants were interviewed
+about an experience they just had. Each line below is one "experience unit": something a
+participant said they experienced, noticed, thought, felt or did, with an exact quote.
+An algorithm put these units in one group because they are similar. Say what this group
+is about, as a topic of the analysis.
+
+Rules:
+1. Use only the units shown. Do not add anything that is not in them.
+2. name: 2 to 5 words naming the experience itself, specific enough to be useful
+   (not "various feelings" or "the experience").
+3. definition: one or two sentences saying what a passage must be about to belong to
+   this topic.
+4. include_if: 2 to 4 short criteria. exclude_if: 1 to 3 short criteria for things that
+   are close but do not belong (look at units in the group that fit less well).
+5. coherent: false if the group clearly mixes different things. Then split_into gives
+   2 or 3 short names for the parts. Otherwise split_into is an empty list.
+6. example_units: the ids (like "u03") of the 3 units that show the topic best.
+"[...]" marks words that were removed on purpose; do not guess them.
+
+FIELDS
+- notes (written first): what the units have in common, and how they differ.
+- name, definition, include_if, exclude_if, coherent, split_into, example_units.
+
+Return JSON only.

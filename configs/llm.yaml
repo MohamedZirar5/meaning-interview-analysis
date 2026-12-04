@@ -42,6 +42,17 @@ scoring:
   num_ctx: 8192            # Ollama's default is small and truncates silently
   fuzzy_quote_threshold: 0.9
 
+# inductive topic exploration (src/interview_analysis/topics/)
+# The model gets a definition of what a unit is (topics/prompt.txt), never a topic list.
+topics:
+  num_ctx: 8192
+  fuzzy_quote_threshold: 0.9
+  embedding_model: nomic-embed-text   # ollama pull nomic-embed-text
+  embedding_prefix: "clustering: "    # nomic expects a task prefix
+  distance_threshold: 0.7             # choose with `topics cluster --sweep`
+  min_participants: 3                 # a topic needs this many different participants
+  min_units: 3
+
 validation:
   n_human_coded: 80        # ~80-100, stratified (see docs/coding_protocol.md)
   n_coders: 2

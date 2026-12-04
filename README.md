@@ -29,7 +29,8 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | 4. Clean the input: UNKNOWN turns, filler answers, check length effect | Mohamed | `preprocessing/cleaning.py`, `analysis/checks.py` | idea |
 | Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
 | Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | in progress |
-| Human validation of the LLM scores | Ema + everyone | `llm_coding/validation.py` | idea |
+| Human validation of the LLM scores | Mohamed | `llm_coding/validation.py` | idea |
+| Inductive topic exploration with the LLM (no fixed topics: units per answer → clusters → named topics) | Ema | `topics/` | in progress (extraction + clustering + naming written, full run pending) |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 | Vocal / audio features | ? | — | later, if we have time |
 
