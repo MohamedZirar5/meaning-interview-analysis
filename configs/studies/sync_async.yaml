@@ -26,25 +26,6 @@ columns:
   start_time: start # seconds
   end_time: end
 
-<<<<<<< HEAD
-# Layout of the transcript files: one JSON file per speaker per recording,
-# e.g. VM05/VM05-1-Sync.WAV.SPEAKER_00.transcription.json
-# Condition and order are ONLY in the file name.
-files:
-  glob: "*/*.transcription.json"
-  # named groups: participant, order, condition, part (optional), speaker
-  # part catches the few recordings split in two (VMxx-1-Sync_2.WAV, VMxx-1-Sync-2.WAV)
-  filename_pattern: >-
-    ^(?P<participant>VM\d+)-(?P<order>\d+)-(?P<condition>Sync|Async)(?:[_-](?P<part>\d+))?\.(?:WAV|wav)\.(?P<speaker>[A-Z]+(?:_\d+)?)\.transcription\.json$
-  segments_key: segments
-  # keys inside each segment
-  segment_fields:
-    start: start
-    end: end
-    text: text
-
-# diarization labels
-=======
 # regex on the recording name, the named groups give participant / order / condition
 # e.g. VM05-1-Sync.WAV (split recordings like VM19-2-Sync_2 end up in the same interview)
 filename_pattern: '^VM(?P<participant>\d+)-(?P<order>\d)-(?P<condition>[A-Za-z]+)'
@@ -53,14 +34,15 @@ condition_labels:
   Sync: sync
   Async: async
 
->>>>>>> origin/main
+# diarization labels
 speakers:
+  # UNKNOWN turns can be either person, we leave them out
   unknown_label: UNKNOWN
-  drop_unknown: true        # UNKNOWN turns can be either person, we leave them out
-  # SPEAKER_00 is not always the experimenter (flipped in about half the recordings:
-  # participant in 41/78), so roles are detected per recording (preprocessing/transcripts.py)
+  # SPEAKER_00 is not always the experimenter (flipped in about half the recordings),
+  # so roles are detected per recording (add_roles in preprocessing/turns.py)
   auto_detect_roles: true
-  # manual fixes: "<participant>-<order>-<condition>[_<part>]": <speaker label of the participant>
+  # manual fixes, recording name: speaker label of the participant
+  # e.g. VM05-1-Sync.WAV: SPEAKER_01
   participant_overrides: {}
 
 # answers made only of these words are kept as context but not scored;
