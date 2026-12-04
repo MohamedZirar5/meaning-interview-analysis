@@ -1,9 +1,12 @@
 """Load diarized transcripts and assign speaker roles from content.
 
-Diarization labels are not reliable (SPEAKER_00 is not always the experimenter), so the experimenter is identified
-as the speaker with the highest share of questions and interviewing cues, and the participant as the remaining
+Diarization labels are not reliable (SPEAKER_00 is not always the experimenter), so the experimenter
+is identified
+as the speaker with the highest share of questions and interviewing cues, and the participant as the
+remaining
 speaker with the most words. Spurious extra speakers are ignored.
 """
+
 from __future__ import annotations
 
 import json
@@ -15,8 +18,10 @@ import numpy as np
 import pandas as pd
 
 EXPERIMENTER_CUES = re.compile(
-    r"\b(can you (?:describe|tell|elaborate|explain)|do you (?:think|feel|have|remember)|did you|how did you|what do you|"
-    r"you mean|feel free|the question|for example|so basically|i see|interesting|any (?:comments|other)|"
+    r"\b(can you (?:describe|tell|elaborate|explain)|do you (?:think|feel|have|remember)|did you|"
+    r"how did you|what do you|"
+    r"you mean|feel free|the question|for example|so basically|i see|interesting|any (?:comments|"
+    r"other)|"
     r"subject number|first condition|second condition|let'?s start|was it|is it)\b",
     re.IGNORECASE,
 )
@@ -42,7 +47,9 @@ def experimenter_score(segments: list[dict[str, Any]]) -> float:
         return -9.0
     texts = [s["text"] for s in segments]
     question_share = np.mean(["?" in t for t in texts])
-    cue_density = np.mean([len(EXPERIMENTER_CUES.findall(t)) / max(len(t.split()) / 50, 1) for t in texts])
+    cue_density = np.mean(
+        [len(EXPERIMENTER_CUES.findall(t)) / max(len(t.split()) / 50, 1) for t in texts]
+    )
     return float(4 * question_share + 2 * cue_density)
 
 
@@ -63,10 +70,13 @@ def assign_roles(candidates: list[dict[str, Any]], min_gap: float = 0.5) -> dict
     }
 
 
-def load_interviews(study: dict[str, Any], root: Path | str) -> tuple[list[dict[str, Any]], pd.DataFrame]:
+def load_interviews(
+    study: dict[str, Any], root: Path | str
+) -> tuple[list[dict[str, Any]], pd.DataFrame]:
     """Load all interviews of a study described by its config.
 
-    Returns a list of interviews (dicts with participant, session, condition, interview_id, exp_segs, part_segs)
+    Returns a list of interviews (dicts with participant, session, condition, interview_id,
+    exp_segs, part_segs)
     and a diagnostics table of the role assignment.
     """
     cfg = study["transcripts"]
@@ -82,7 +92,11 @@ def load_interviews(study: dict[str, Any], root: Path | str) -> tuple[list[dict[
         if not m:
             continue
         g = m.groupdict()
-        participant = path.parent.name.upper() if cfg.get("participant_from_folder") else g["participant"].upper()
+        participant = (
+            path.parent.name.upper()
+            if cfg.get("participant_from_folder")
+            else g["participant"].upper()
+        )
         session = int(g.get("session") or 1)
         condition = None
         if "condition" in g and g["condition"] is not None:
@@ -90,23 +104,39 @@ def load_interviews(study: dict[str, Any], root: Path | str) -> tuple[list[dict[
             if condition is None:
                 continue  # unknown or duplicate label (e.g. "Sync_2")
         segments = clean_segments(json.loads(path.read_text(encoding="utf-8")).get("segments", []))
-        grouped.setdefault((participant, session, condition), []).append({"speaker": g["speaker"].upper(), "segments": segments})
+        grouped.setdefault((participant, session, condition), []).append(
+            {"speaker": g["speaker"].upper(), "segments": segments}
+        )
 
     interviews, diagnostics = [], []
-    for (participant, session, condition), candidates in sorted(grouped.items(), key=lambda kv: (kv[0][0], kv[0][1])):
-        meta = {"participant": participant, "session": session, "condition": condition,
-                "interview_id": f"{participant}-{session}" + (f"-{condition}" if condition else "")}
+    for (participant, session, condition), candidates in sorted(
+        grouped.items(), key=lambda kv: (kv[0][0], kv[0][1])
+    ):
+        meta = {
+            "participant": participant,
+            "session": session,
+            "condition": condition,
+            "interview_id": f"{participant}-{session}" + (f"-{condition}" if condition else ""),
+        }
         roles = assign_roles(candidates)
         if roles is None:
             diagnostics.append({**meta, "status": "single speaker (excluded)"})
             continue
-        diagnostics.append({
-            **meta,
-            "experimenter_label": roles["experimenter"]["speaker"],
-            "participant_label": roles["participant"]["speaker"],
-            "experimenter_score": round(roles["experimenter"]["score"], 2),
-            "participant_score": round(roles["participant"]["score"], 2),
-            "status": "ambiguous" if roles["ambiguous"] else "ok",
-        })
-        interviews.append({**meta, "exp_segs": roles["experimenter"]["segments"], "part_segs": roles["participant"]["segments"]})
+        diagnostics.append(
+            {
+                **meta,
+                "experimenter_label": roles["experimenter"]["speaker"],
+                "participant_label": roles["participant"]["speaker"],
+                "experimenter_score": round(roles["experimenter"]["score"], 2),
+                "participant_score": round(roles["participant"]["score"], 2),
+                "status": "ambiguous" if roles["ambiguous"] else "ok",
+            }
+        )
+        interviews.append(
+            {
+                **meta,
+                "exp_segs": roles["experimenter"]["segments"],
+                "part_segs": roles["participant"]["segments"],
+            }
+        )
     return interviews, pd.DataFrame(diagnostics)

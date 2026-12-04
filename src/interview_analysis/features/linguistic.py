@@ -2,15 +2,19 @@
 
 Question types (of the last question in an experimenter turn):
     closed        yes/no question                       "Did you feel lighter this time?"
-    open          wh-question or invitation to describe "How did you find it?" / "Can you describe..."
-    confirmation  checks an interpretation              "So you mean...?" / "..., right?" / declarative questions
+    open          wh-question or invitation to describe "How did you find it?" / "Can you
+    describe..."
+    confirmation  checks an interpretation              "So you mean...?" / "..., right?" /
+    declarative questions
     alternative   offers options                        "Stronger in the first part or...?"
     scale         asks for a rating or an amount
     other         elliptic prompts                      "And nausea?"
 
-Answer types: yes, no, hedged, descriptive, clarification (participant asks back), backchannel (mm, okay).
+Answer types: yes, no, hedged, descriptive, clarification (participant asks back), backchannel (mm,
+okay).
 A manual audit of 40 random pairs found ~85 % correct question types.
 """
+
 from __future__ import annotations
 
 import re
@@ -21,40 +25,81 @@ ANSWER_TYPES = ["yes", "no", "hedged", "descriptive", "clarification", "backchan
 _LEAD = r"^\W*(?:(?:so|and|okay|ok|now|then|but|alright|right|well|yeah|yes|i see|uh|um)\W+)*"
 CONFIRM_RE = re.compile(
     r"(,\s*right\s*\?\s*$|\b(?:you mean|you(?:'re| are) saying|that means|in other words)\b|"
-    + _LEAD + r"(?:so |like |just )*(?:you (?:feel|felt|said|say|think) (?:like|that)|it(?:'s| is| was) like|so you|basically you)\b)",
-    re.I,
+    + _LEAD
+    + r"(?:so |like |just )*(?:you (?:feel|felt|said|say|think) (?:like|that)|it(?:'s| is|"
+    r" was) like|so you|basically you)\b)",
+    re.IGNORECASE,
 )
-ALTERNATIVE_RE = re.compile(r"\bor\b(?:\W+\w+){0,7}\W*\?\s*$|\bor\s*(?:what|not|something)?\W*\?\s*$|\bor\.{2,}", re.I)
+ALTERNATIVE_RE = re.compile(
+    r"\bor\b(?:\W+\w+){0,7}\W*\?\s*$|\bor\s*(?:what|not|something)?\W*\?\s*$|\bor\.{2,}",
+    re.IGNORECASE,
+)
 INVITE_RE = re.compile(
-    r"\b(can you (?:describe|tell|elaborate|explain|talk|share|say)|could you (?:describe|tell|elaborate|explain)|"
-    r"tell (?:me|us)|describe|elaborate|(?:any|some) (?:specific )?(?:comments?|thoughts|other|sensations?|specifics)|"
-    r"any specific|anything (?:else|to share|special)|feel free to share|want to share|like to share)\b",
-    re.I,
+    r"\b(can you (?:describe|tell|elaborate|explain|talk|share|say)|could you (?:describe|tell|"
+    r"elaborate|explain)|"
+    r"tell (?:me|us)|describe|elaborate|(?:any|some) (?:specific )?(?:comments?|thoughts|other|"
+    r"sensations?|specifics)|"
+    r"any specific|anything (?:else|to share|special)|feel free to share|want to share|"
+    r"like to share)\b",
+    re.IGNORECASE,
 )
-SCALE_RE = re.compile(r"\b(scale|rate|rating|ratings|from (?:zero|one|0|1) to|out of (?:ten|10|seven|7)|score|how much)\b", re.I)
+SCALE_RE = re.compile(
+    r"\b(scale|rate|rating|ratings|from (?:zero|one|0|1) to|out of (?:ten|10|seven|7)|score|"
+    r"how much)\b",
+    re.IGNORECASE,
+)
 CLAUSE_RE = re.compile(
-    r"\b(how|what|why|where|which|who|do you|did you|does it|do they|is (?:it|there|this|that)|was (?:it|there|this|that)|"
-    r"are (?:you|they|there)|were (?:you|they|there)|have you|has it|can you|could you|would you|will you)\b",
-    re.I,
+    r"\b(how|what|why|where|which|who|do you|did you|does it|do they|is (?:it|there|this|that)|"
+    r"was (?:it|there|this|that)|"
+    r"are (?:you|they|there)|were (?:you|they|there)|have you|has it|can you|could you|would you|"
+    r"will you)\b",
+    re.IGNORECASE,
 )
 WH_QUESTION_RE = re.compile(
     r"(^\W*(?:(?:so|and|but|like|just|okay|yeah|then|or)\W+)*(?:how|what|why|where|which|who)\b)|"
-    r"\b(?:how|what|why|where|which|who)\s+(?:\w+\s+)?(?:do|did|does|is|was|are|were|can|could|would|should|will|have|has)\b",
-    re.I,
+    r"\b(?:how|what|why|where|which|who)\s+(?:\w+\s+)?(?:do|did|does|is|was|are|were|can|could|"
+    r"would|should|will|have|has)\b",
+    re.IGNORECASE,
 )
 _WH = {"how", "what", "why", "where", "which", "who"}
 
 _ANSWER_PREFIX = r"^\W*(?:(?:uh|um+|hmm+|mm+|well|so|oh)\W+)*"
-BACKCHANNEL_RE = re.compile(r"^(?:\W*(?:uh|um+|hmm+|hm|mm+|mhm|mm-hmm|ah|oh|okay|ok|yeah|i see|right)\W*)+$", re.I)
-NO_RE = re.compile(_ANSWER_PREFIX + r"(no|nope|not really|not at all|i didn'?t|i don'?t think so|i wasn'?t|it wasn'?t|never|nothing)\b", re.I)
-HEDGE_RE = re.compile(_ANSWER_PREFIX + r"(maybe|a bit|a little|kind of|sort of|somewhat|slightly|partly|sometimes|i think|i guess|"
-                      r"not sure|i don'?t know|hard to say|it depends|yes and no|more or less)\b", re.I)
-YES_RE = re.compile(_ANSWER_PREFIX + r"(yes|yeah|yep|yup|sure|definitely|of course|exactly|right|true|correct|absolutely)\b", re.I)
-CLARIFICATION_RE = re.compile(r"^\W*(?:\w+\W+){0,6}?(you mean|what do you mean|sorry\?|pardon|which one|can you repeat|like what|"
-                              r"in what sense|what (?:is|was) the question)", re.I)
-HESITATION_RE = re.compile(r"^\W*(?:uh|um+|hmm+|hm|mm+|er+m?|well|i think|i guess|i don'?t know|maybe|let me|i mean)\b", re.I)
-UNCERTAINTY_RE = re.compile(r"\b(i don'?t know|not sure|hard to say|difficult to (?:say|describe|explain)|i guess|maybe|perhaps|"
-                            r"i don'?t remember|can'?t remember|i'?m not certain)\b", re.I)
+BACKCHANNEL_RE = re.compile(
+    r"^(?:\W*(?:uh|um+|hmm+|hm|mm+|mhm|mm-hmm|ah|oh|okay|ok|yeah|i see|right)\W*)+$", re.IGNORECASE
+)
+NO_RE = re.compile(
+    _ANSWER_PREFIX
+    + r"(no|nope|not really|not at all|i didn'?t|i don'?t think so|i wasn'?t|it wasn'?t|never|"
+    r"nothing)\b",
+    re.IGNORECASE,
+)
+HEDGE_RE = re.compile(
+    _ANSWER_PREFIX
+    + r"(maybe|a bit|a little|kind of|sort of|somewhat|slightly|partly|sometimes|i think|i guess|"
+    r"not sure|i don'?t know|hard to say|it depends|yes and no|more or less)\b",
+    re.IGNORECASE,
+)
+YES_RE = re.compile(
+    _ANSWER_PREFIX
+    + r"(yes|yeah|yep|yup|sure|definitely|of course|exactly|right|true|correct|absolutely)\b",
+    re.IGNORECASE,
+)
+CLARIFICATION_RE = re.compile(
+    r"^\W*(?:\w+\W+){0,6}?(you mean|what do you mean|sorry\?|pardon|which one|can you repeat|"
+    r"like what|"
+    r"in what sense|what (?:is|was) the question)",
+    re.IGNORECASE,
+)
+HESITATION_RE = re.compile(
+    r"^\W*(?:uh|um+|hmm+|hm|mm+|er+m?|well|i think|i guess|i don'?t know|maybe|let me|i mean)\b",
+    re.IGNORECASE,
+)
+UNCERTAINTY_RE = re.compile(
+    r"\b(i don'?t know|not sure|hard to say|difficult to (?:say|describe|explain)|i guess|maybe|"
+    r"perhaps|"
+    r"i don'?t remember|can'?t remember|i'?m not certain)\b",
+    re.IGNORECASE,
+)
 
 
 def sentences(text: str) -> list[str]:
