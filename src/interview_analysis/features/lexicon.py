@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from ..preprocessing.turns import build_turns
+from ..preprocessing.qa_latency import build_turns
 from .linguistic import sentences
 
 

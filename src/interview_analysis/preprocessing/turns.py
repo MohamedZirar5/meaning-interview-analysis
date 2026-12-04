@@ -1,133 +1,238 @@
-"""Speaker turns and question -> answer pairs with response latency."""
+"""Rebuild speaker turns from the per-speaker transcription files.
 
-from __future__ import annotations
+The transcription pipeline writes one json per speaker, cut into short segments, and each
+segment gets a `previous_other` = the last *segment* the other speaker said. So when someone
+talks for 5 segments in a row, all 5 carry the same `previous_other`, and it's often just the
+end of the question ("How did you find it?") instead of the whole question.
 
+Here we put all the speakers of a recording back on one timeline, merge consecutive segments
+of the same speaker into one turn, and give each turn the full previous turn of the other
+speaker as context.
+
+The other steps are optional, depending on what you need:
+
+    turns = build_turns(load_segments(data_dir), skip_speakers=[unknown_label])
+    turns = add_metadata(turns, config) # participant, order, condition, interview
+    turns = add_roles(turns, config) # who is the participant, who is the interviewer
+    turns = clean_turns(turns, config["fillers"]) # interviewer "mm-hmm" no longer cuts answers
+"""
+
+import json
 import re
-from typing import Any
+from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from ..features.linguistic import (
-    HESITATION_RE,
-    UNCERTAINTY_RE,
-    answer_type,
-    classify_question,
-    question_topic,
-)
+SEGMENT_COLUMNS = ["recording", "speaker", "start", "end", "text", "previous_other"]
+PARTICIPANT = "participant"
+INTERVIEWER = "interviewer"
 
-_PHASE_WORDS = {
-    "one": 1,
-    "1": 1,
-    "first": 1,
-    "two": 2,
-    "2": 2,
-    "second": 2,
-    "three": 3,
-    "3": 3,
-    "third": 3,
-}
+_WORD = re.compile(r"[a-z]+(?:[-'][a-z]+)*")
 
 
-def build_turns(
-    exp_segs: list[dict[str, Any]], part_segs: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Merge consecutive segments of the same speaker into turns, ordered in time."""
-    timeline = sorted(
-        [{"role": "exp", **s} for s in exp_segs] + [{"role": "part", **s} for s in part_segs],
-        key=lambda x: (x["start"], x["end"]),
+def load_segments(data_dir):
+    """Read every *.transcription.json under data_dir into one segment table."""
+    rows = []
+    for path in sorted(Path(data_dir).rglob("*.transcription.json")):
+        if path.name.startswith("."):  # hidden / OS metadata files
+            continue
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        for seg in d["segments"]:
+            rows.append(
+                {
+                    "recording": d["filename"],
+                    "speaker": d["speaker"],
+                    "start": seg["start"],
+                    "end": seg["end"],
+                    "text": seg["text"].strip(),
+                    "previous_other": seg.get("previous_other", ""),
+                }
+            )
+    return pd.DataFrame(rows, columns=SEGMENT_COLUMNS)
+
+
+def build_turns(segments, skip_speakers=()):
+    """Merge consecutive segments of the same speaker into turns.
+
+    Segments from skip_speakers (usually speakers.unknown_label from the study config) are
+    dropped before merging, so a one word "unknown speaker" segment doesn't cut an answer in two.
+
+    Returns one row per turn with the full text of the previous turn (other speaker) in
+    `previous_turn`, which replaces the old `previous_other`. `n_question_segments` counts the
+    segments with a "?", add_roles uses it.
+    """
+    seg = segments[~segments["speaker"].isin(skip_speakers)]
+    seg = seg[seg["text"] != ""]
+    seg = seg.sort_values(["recording", "start", "end"], kind="stable")
+    seg = seg[["recording", "speaker", "start", "end", "text"]].assign(
+        n_segments=1,
+        n_question_segments=seg["text"].str.contains("?", regex=False).astype(int),
     )
-    turns: list[dict[str, Any]] = []
-    for seg in timeline:
-        if turns and turns[-1]["role"] == seg["role"]:
-            turns[-1]["end"] = max(turns[-1]["end"], seg["end"])
-            turns[-1]["text"] += " " + seg["text"]
-        else:
-            turns.append(dict(seg))
+    return _merge_turns(seg)
+
+
+def _merge_turns(rows):
+    """Merge consecutive rows of the same speaker into one turn, number the turns inside each
+    recording and add the previous turn as context. Used on segments and again by clean_turns."""
+    rows = rows.drop(columns=["turn", "previous_speaker", "previous_turn"], errors="ignore")
+
+    # a new turn starts when the speaker changes or when we enter a new recording
+    new_turn = (rows["speaker"] != rows["speaker"].shift()) | (
+        rows["recording"] != rows["recording"].shift()
+    )
+    how = {"start": "min", "end": "max", "text": " ".join,
+           "n_segments": "sum", "n_question_segments": "sum"}
+    # the other columns (participant, condition, role...) are the same inside a turn
+    agg = {col: how.get(col, "first") for col in rows.columns}
+    turns = rows.groupby(new_turn.cumsum(), sort=True).agg(agg).reset_index(drop=True)
+
+    # turn number inside each recording, starting at 0
+    turns.insert(1, "turn", turns.groupby("recording").cumcount())
+
+    same_rec = turns["recording"] == turns["recording"].shift()
+    turns["previous_speaker"] = turns["speaker"].shift().where(same_rec).fillna("")
+    turns["previous_turn"] = turns["text"].shift().where(same_rec).fillna("")
     return turns
 
 
-def extract_qa_pairs(interviews: list[dict[str, Any]], study: dict[str, Any]) -> pd.DataFrame:
-    """One row per experimenter question followed by a participant answer.
+def is_filler(text, fillers):
+    """True if the text only has filler words ("Yeah. Okay.", "Mm-hmm.")."""
+    fillers = {str(f).lower() for f in fillers}
+    return all(word in fillers for word in _WORD.findall(text.lower()))
 
-    Columns: interview metadata, question type/topic/text, latency (answer start - question
-    end), answer type,
-    answer length, hesitation and uncertainty flags, phase (if the study defines phase markers)
-    and relative position.
+
+def add_metadata(turns, study):
+    """Add participant, order, condition and interview, read from the recording name.
+
+    Uses filename_pattern (a regex with named groups) and condition_labels from the study
+    config. The interview is the part of the name the pattern matches, so the two halves of a
+    split recording (VM19-2-Sync.WAV and VM19-2-Sync_2.WAV) end up in the same interview.
     """
-    topics = {k: re.compile(v, re.IGNORECASE) for k, v in (study.get("topics") or {}).items()}
-    phase_re = (
-        re.compile(study["phase_pattern"], re.IGNORECASE) if study.get("phase_pattern") else None
+    pattern = study.get("filename_pattern")
+    if not pattern:
+        raise ValueError("add_metadata needs filename_pattern in the study config")
+
+    rows, bad = {}, []
+    for name in turns["recording"].unique():
+        match = re.search(pattern, name)
+        if match is None:
+            bad.append(name)
+        else:
+            rows[name] = {**match.groupdict(), "interview": match.group(0)}
+    if bad:
+        raise ValueError(f"recordings that don't match filename_pattern: {bad}")
+
+    meta = pd.DataFrame.from_dict(rows, orient="index")
+    if "order" in meta:
+        meta["order"] = meta["order"].astype(int)
+    if "condition" in meta:
+        labels = study.get("condition_labels") or {}
+        meta["condition"] = meta["condition"].map(lambda c: labels.get(c, c))
+        unknown = set(meta["condition"]) - set(study["conditions"])
+        if unknown:
+            raise ValueError(f"conditions {unknown} are not in the study conditions "
+                             "(add them to condition_labels)")
+    return turns.join(meta, on="recording")
+
+
+def add_roles(turns, study):
+    """Add a `role` column: participant, interviewer, or empty when we can't tell.
+
+    SPEAKER_00 is not always the interviewer, so it's decided per recording. The interviewer is
+    the speaker whose segments are most often questions (a share, not a count, so a participant
+    who talks a lot and asks a few questions back doesn't win), and the participant is the one
+    who talks the most among the others. A recording with a single speaker (diarization didn't
+    split the two people) and any extra speaker get no role.
+
+    speakers.participant_overrides in the study config fixes a recording by hand:
+    {recording name: speaker label of the participant}.
+    """
+    speakers = study.get("speakers") or {}
+    overrides = speakers.get("participant_overrides") or {}
+    known = turns[turns["speaker"] != speakers.get("unknown_label")]
+    stats = (
+        known.assign(words=known["text"].str.split().str.len())
+        .groupby(["recording", "speaker"])[["n_segments", "n_question_segments", "words"]]
+        .sum()
     )
-    a = study.get("analysis", {})
-    rt_min, rt_max, glitch_min = (
-        a.get("rt_min", 0.05),
-        a.get("rt_max", 15.0),
-        a.get("glitch_min", -3.0),
-    )
 
-    rows = []
-    for iv in interviews:
-        turns = build_turns(iv["exp_segs"], iv["part_segs"])
-        t0, t1 = turns[0]["start"], turns[-1]["end"]
-        phase = 0
-        meta = {k: iv[k] for k in ("participant", "session", "condition", "interview_id")}
-        for i, turn in enumerate(turns[:-1]):
-            if turn["role"] != "exp":
-                continue
-            if phase_re:
-                for m in phase_re.finditer(turn["text"]):
-                    phase = _PHASE_WORDS.get(next((g for g in m.groups() if g), "").lower(), phase)
-            answer = turns[i + 1]
-            if answer["role"] != "part":
-                continue
-            is_q, qtype, qtext = classify_question(turn["text"])
-            if not is_q:
-                continue
-            text = answer["text"]
-            position = (turn["end"] - t0) / max(t1 - t0, 1)
-            rows.append(
-                {
-                    **meta,
-                    "phase": phase,
-                    "position": position,
-                    "third": str(int(min(2, position * 3)) + 1),
-                    "qtype": qtype,
-                    "topic": question_topic(qtext, topics),
-                    "q_text": qtext,
-                    "q_words": len(qtext.split()),
-                    "exp_turn_words": len(turn["text"].split()),
-                    "latency": answer["start"] - turn["end"],
-                    "a_text": text,
-                    "a_words": len(text.split()),
-                    "atype": answer_type(text),
-                    "hesitation": float(bool(HESITATION_RE.search(text))),
-                    "uncertainty": float(bool(UNCERTAINTY_RE.search(text))),
-                }
-            )
-    df = pd.DataFrame(rows)
-    df["glitch"] = (df["latency"] < glitch_min) | (df["latency"] > 60)
-    df["valid_rt"] = df["latency"].between(rt_min, rt_max) & (df["atype"] != "backchannel")
-    df["log_rt"] = np.where(df["valid_rt"], np.log(df["latency"].clip(lower=rt_min)), np.nan)
-    df["log_words"] = np.log(df["a_words"].clip(lower=1))
-    df["direct_yes_no"] = df["atype"].isin(["yes", "no"]).astype(float)
-    return df
-
-
-def all_transitions(interviews: list[dict[str, Any]]) -> pd.DataFrame:
-    """Latency of every experimenter -> participant transition, for quality checks."""
-    rows = []
-    for iv in interviews:
-        turns = build_turns(iv["exp_segs"], iv["part_segs"])
-        for turn, nxt in zip(turns[:-1], turns[1:], strict=True):
-            if turn["role"] == "exp" and nxt["role"] == "part":
-                rows.append(
-                    {
-                        "interview_id": iv["interview_id"],
-                        "participant": iv["participant"],
-                        "session": iv["session"],
-                        "condition": iv["condition"],
-                        "latency": nxt["start"] - turn["end"],
-                    }
+    roles = {}
+    for recording, s in stats.groupby(level="recording"):
+        s = s.droplevel("recording")
+        if len(s) < 2:
+            continue # a single speaker, we can't tell who it is
+        question_share = s["n_question_segments"] / s["n_segments"]
+        if recording in overrides:
+            participant = overrides[recording]
+            if participant not in s.index:
+                raise ValueError(
+                    f"participant_overrides: {recording} has no speaker {participant}"
                 )
-    return pd.DataFrame(rows)
+            interviewer = question_share.drop(participant).idxmax()
+        else:
+            interviewer = question_share.idxmax()
+            participant = s["words"].drop(interviewer).idxmax()
+        roles[(recording, participant)] = PARTICIPANT
+        roles[(recording, interviewer)] = INTERVIEWER
+
+    role = [roles.get(key) for key in zip(turns["recording"], turns["speaker"])]
+    return turns.assign(role=role)
+
+
+def clean_turns(turns, fillers=()):
+    """Keep only the participant and interviewer turns, and stop the interviewer's "mm-hmm" from
+    cutting an answer in two.
+
+    Needs the `role` column from add_roles. Turns without a role are dropped, and so are the
+    interviewer turns made only of fillers that sit between two participant turns. What is left
+    is merged and numbered again. A participant "yeah" between two interviewer turns is kept,
+    it's often the answer to a yes/no question.
+    """
+    turns = turns[turns["role"].notna()].sort_values(["recording", "turn"])
+    same_rec = (turns["recording"] == turns["recording"].shift()) & (
+        turns["recording"] == turns["recording"].shift(-1)
+    )
+    inside_answer = (turns["role"].shift() == PARTICIPANT) & (
+        turns["role"].shift(-1) == PARTICIPANT
+    )
+    backchannel = (
+        (turns["role"] == INTERVIEWER)
+        & same_rec
+        & inside_answer
+        & turns["text"].map(lambda text: is_filler(text, fillers))
+    )
+    return _merge_turns(turns[~backchannel])
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Merge transcription segments into turns.")
+    parser.add_argument("data_dir", help="folder with the *.transcription.json files")
+    parser.add_argument("--study", help="study config name, e.g. sync_async (to skip unknown_label)")
+    parser.add_argument("--out", help="output .csv or .pkl, default data/interim/<study>/turns.csv")
+    args = parser.parse_args()
+
+    repo = Path(__file__).parents[3]
+    out = Path(args.out or repo / "data" / "interim" / (args.study or "default") / "turns.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    skip = []
+    if args.study:
+        import yaml
+
+        config_path = repo / "configs" / "studies" / f"{args.study}.yaml"
+        with open(config_path, encoding="utf-8") as f:
+            unknown = yaml.safe_load(f).get("speakers", {}).get("unknown_label")
+        if unknown:
+            skip = [unknown]
+
+    segments = load_segments(args.data_dir)
+    turns = build_turns(segments, skip_speakers=skip)
+    if out.suffix == ".pkl":
+        turns.to_pickle(out)
+    else:
+        turns.to_csv(out, index=False)
+    print(f"{len(segments)} segments -> {len(turns)} turns, {turns['recording'].nunique()} recordings")
+    print(f"saved to {out}")
