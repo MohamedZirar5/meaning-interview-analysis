@@ -1,0 +1,23 @@
+# VR Out-of-Body Illusion (Rotator) study: one interview per participant after all conditions,
+# with cued recall of the transverse, sagittal and vestibular-only conditions (fixed order).
+name: obe_rotator
+data_dir: data/raw/obe_rotator
+
+transcripts:
+  glob: "*.transcription.json"
+  # Files live in one folder per participant (VM01/, VM02/...); the participant id comes from the folder name.
+  filename_pattern: '^(?P<file_id>\d+)\..+?\.(?P<speaker>SPEAKER_\d+)\.transcription\.json$'
+  participant_from_folder: true
+  skip_if_name_contains: [".transtemp."]
+
+conditions: {}   # conditions are recalled within a single interview, not separate sessions
+
+topics:
+  motion: '\b(rotat\w*|spin\w*|chair|dizz\w*|mov(?:e|ed|es|ing|ement)\w*|vestibular|vertigo|stop\w*)\b'
+  self_body: '\b(body|bodies|yourself|disconnect\w*|separat\w*|outside|out of|ownership|identif\w*|self)\b'
+  visual: '\b(see|saw|seeing|view\w*|perspective|mirror|image|visual\w*|figure|avatar)\b'
+
+analysis:
+  rt_min: 0.05
+  rt_max: 15.0
+  glitch_min: -3.0
