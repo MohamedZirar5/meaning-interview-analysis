@@ -152,8 +152,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("prepare", "summarize", "score", "review", "codebook"):
         p = sub.add_parser(name)
-        p.add_argument("--study", required=True, help="name in configs/studies/ or a yaml path")
-        p.add_argument("--llm-config", default=None, help="default configs/llm.yaml")
+        p.add_argument("--study", required=True, help="study name, a yaml file in configs/studies/")
+        p.add_argument("--llm-config", default=None, help="name of a yaml file in configs/, default llm")
         if name == "prepare":
             p.add_argument("--data-dir", help="folder with the transcripts, "
                            "default: data_dir of the study config")
