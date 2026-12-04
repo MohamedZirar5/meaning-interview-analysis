@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
@@ -25,10 +26,24 @@ from interview_analysis.llm_coding.schema import (
 from interview_analysis.llm_coding.score import score_answers
 from interview_analysis.llm_coding.summarize import load_summaries, summarize_interviews
 from interview_analysis.preprocessing.qa_pairs import build_qa_pairs
-from interview_analysis.preprocessing.transcripts import load_interviews, parse_filename
+from interview_analysis.preprocessing.turns import (
+    add_metadata,
+    add_roles,
+    build_turns,
+    clean_turns,
+    load_segments,
+)
 
 STUDY = load_study("sync_async")
 LLM = load_llm_config()
+
+
+def make_pairs(segments):
+    """Same steps as `prepare`."""
+    fillers = STUDY["fillers"]
+    turns = build_turns(segments, skip_speakers=[STUDY["speakers"]["unknown_label"]])
+    turns = add_roles(add_metadata(turns, STUDY), STUDY)
+    return build_qa_pairs(clean_turns(turns, fillers), fillers)
 
 # invented interview, same JSON shape as the real files.
 # SPEAKER_00 is the INTERVIEWER here, to check roles are detected and not assumed.
@@ -71,8 +86,7 @@ def data_dir(tmp_path):
 
 @pytest.fixture
 def pairs(data_dir):
-    interviews = load_interviews(STUDY, data_dir)
-    return [p for iv in interviews for p in build_qa_pairs(iv, STUDY)]
+    return make_pairs(load_segments(data_dir)).to_dict("records")
 
 
 class FakeChat:
@@ -101,28 +115,14 @@ class FakeChat:
 # ---------------------------------------------------------------- preprocessing
 
 
-@pytest.mark.parametrize("name, expected", [
-    ("VM05-1-Sync.WAV.SPEAKER_00.transcription.json", ("VM05", "1", "Sync", None, "SPEAKER_00")),
-    ("VM12-2-Async_2.WAV.SPEAKER_02.transcription.json", ("VM12", "2", "Async", "2", "SPEAKER_02")),
-    ("VM12-1-Sync-2.WAV.UNKNOWN.transcription.json", ("VM12", "1", "Sync", "2", "UNKNOWN")),
-    ("VM07-2-Async.wav.SPEAKER_01.transcription.json", ("VM07", "2", "Async", None, "SPEAKER_01")),
-    ("._VM05-1-Sync.WAV.SPEAKER_00.transcription.json", None),
-])
-def test_parse_filename(name, expected):
-    m = parse_filename(name, STUDY["files"]["filename_pattern"])
-    if expected is None:
-        assert m is None
-    else:
-        keys = ("participant", "order", "condition", "part", "speaker")
-        assert tuple(m[k] for k in keys) == expected
-
-
-def test_roles_and_pairs(data_dir, pairs):
-    (iv,) = load_interviews(STUDY, data_dir)
-    assert iv.interview_id == "VM99-1-sync" and iv.order == 1 and iv.condition == "sync"
-    assert iv.roles[1] == {"participant_label": "SPEAKER_01", "method": "auto"}
-
+def test_roles_and_pairs(pairs):
     assert len(pairs) == 3
+    assert pairs[0]["interview_id"] == "VM99-1-Sync"
+    assert pairs[0]["order"] == 1
+    assert pairs[0]["condition"] == "sync"
+    # SPEAKER_00 is the interviewer here: the answers are SPEAKER_01's
+    participant_text = " ".join(t for _, t in FAKE["SPEAKER_01"])
+    assert all(pair["answer"] in participant_text for pair in pairs)
     # whole interviewer turn is the question; the backchannel did not split the answer
     assert pairs[0]["question"].endswith("How was the sync phase for you?")
     assert pairs[0]["answer"] == "It was calm, I liked the lake a lot. And I felt really light, like drifting."
@@ -132,13 +132,34 @@ def test_roles_and_pairs(data_dir, pairs):
     assert "something" not in " ".join(p["question"] + p["answer"] for p in pairs)  # UNKNOWN dropped
 
 
+def test_pairs_follow_the_parts_of_a_split_recording():
+    # part 2 is listed first on purpose
+    rows = [
+        ("VM19-2-Sync_2.WAV", "SPEAKER_00", 0.0, "And after that?"),
+        ("VM19-2-Sync_2.WAV", "SPEAKER_01", 1.0, "It got calmer."),
+        ("VM19-2-Sync.WAV", "SPEAKER_00", 0.0, "How was it?"),
+        ("VM19-2-Sync.WAV", "SPEAKER_01", 1.0, "Strange at first."),
+    ]
+    segments = pd.DataFrame([
+        {"recording": rec, "speaker": spk, "start": t, "end": t + 1, "text": text,
+         "previous_other": ""}
+        for rec, spk, t, text in rows
+    ])
+    pairs = make_pairs(segments)
+    assert list(pairs["answer_id"]) == ["VM19-2-Sync#000", "VM19-2-Sync#001"]
+    assert list(pairs["answer"]) == ["Strange at first.", "It got calmer."]
+    assert list(pairs["question"]) == ["How was it?", "And after that?"]
+
+
 # ---------------------------------------------------------------- prompts / blinding
 
 
 def test_redact():
     text = "Subject number ninety nine, first condition. The Sync one, not asynchronous."
     out = redact(text, STUDY)
-    assert "sync" not in out.lower() and "ninety" not in out and "first condition" not in out
+    assert "sync" not in out.lower()
+    assert "ninety" not in out
+    assert "first condition" not in out
 
 
 def test_prompts_are_blind_and_contain_protocol(pairs):
@@ -147,7 +168,8 @@ def test_prompts_are_blind_and_contain_protocol(pairs):
         assert f"### {d}" in system
     assert "Did it ever feel like you were outside of it?" in system  # anchor example
     user = scoring_user_prompt(pairs[0], [], "summary", STUDY)
-    assert "sync" not in user.lower() and "VM99" not in user
+    assert "sync" not in user.lower()
+    assert "VM99" not in user
 
 
 # ---------------------------------------------------------------- schema / checks
@@ -198,12 +220,14 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     n = score_answers(pairs, STUDY, LLM, chat, scores_path, summaries, log=lambda _: None)
     assert n == 2  # the filler answer is skipped
     rows = read_jsonl(scores_path)
-    assert [r["answer_id"] for r in rows] == ["VM99-1-sync#000", "VM99-1-sync#001"]
+    assert [r["answer_id"] for r in rows] == ["VM99-1-Sync#000", "VM99-1-Sync#001"]
     r = rows[1]
     assert r["codes"]["bodily_dissolution"]["score"] == 2
     assert r["quote_match"]["bodily_dissolution"] == "exact"
-    assert r["warnings"] == [] and r["error"] is None
-    assert r["model_digest"] == "sha256:fake" and "condition" not in r
+    assert r["warnings"] == []
+    assert r["error"] is None
+    assert r["model_digest"] == "sha256:fake"
+    assert "condition" not in r
     assert chat.calls[-1]["options"]["num_ctx"] == LLM["scoring"]["num_ctx"]
 
     # resume: nothing left to do
@@ -212,7 +236,8 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     assert score_answers(pairs, STUDY, LLM, chat, scores_path, summaries, run=1,
                          log=lambda _: None) == 2
     opts = chat.calls[-1]["options"]
-    assert opts["seed"] == LLM["seed"] + 1 and opts["temperature"] == LLM["stability"]["temperature"]
+    assert opts["seed"] == LLM["seed"] + 1
+    assert opts["temperature"] == LLM["stability"]["temperature"]
 
 
 def test_review_two_models(tmp_path, pairs):
@@ -231,7 +256,7 @@ def test_review_two_models(tmp_path, pairs):
             return res
 
     scores = tmp_path / "scores.jsonl"
-    summaries = {"VM99-1-sync": "s"}
+    summaries = {"VM99-1-Sync": "s"}
     for chat in (FakeChat(), OtherChat()):
         score_answers(pairs, STUDY, LLM, chat, scores, summaries, log=lambda _: None)
 
@@ -239,8 +264,9 @@ def test_review_two_models(tmp_path, pairs):
     assert [v[0] for v in variants] == ["fake-model", "other-model"]
     dims = dimension_names(STUDY)
     stats = stats_text(variants, rows, dims)
-    assert "calm: 1/2 same score" in stats and "floating: 2/2 same score" in stats
-    page = review_html("VM99-1-sync", pairs, [], variants, rows, dims)
+    assert "calm: 1/2 same score" in stats
+    assert "floating: 2/2 same score" in stats
+    page = review_html("VM99-1-Sync", pairs, [], variants, rows, dims)
     assert "Did it ever feel like you were outside of it?" in page
     assert page.count('class="disagree"') == 1  # only calm on the first answer
     assert "filler, not scored" in page
@@ -251,7 +277,8 @@ def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):
         def __call__(self, messages, *, format=None, options=None):
             return ChatResult('{"floating": "oops"}', 10, 5, 0.1)
 
-    score_answers(pairs, STUDY, LLM, BrokenChat(), tmp_path / "s.jsonl", {"VM99-1-sync": "s"},
+    score_answers(pairs, STUDY, LLM, BrokenChat(), tmp_path / "s.jsonl", {"VM99-1-Sync": "s"},
                   limit=1, log=lambda _: None)
     (row,) = read_jsonl(tmp_path / "s.jsonl")
-    assert row["codes"] is None and row["error"]
+    assert row["codes"] is None
+    assert row["error"]
