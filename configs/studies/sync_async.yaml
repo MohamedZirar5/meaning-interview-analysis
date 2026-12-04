@@ -1,17 +1,20 @@
 # First study: Sync vs Async.
-# Some of these values are guesses from the first exploration, double check
-# with the actual files before trusting them.
 
 name: sync_async
 description: >
   Each participant does two sessions (Sync and Async, counterbalanced) and is
   interviewed after each one with the same interview grid.
 
+# Where the transcripts live, relative to the data root.
+# Data root = $INTERVIEW_DATA_ROOT if set, else <repo>/data (gitignored).
+# Easiest: symlink the lab's transcription folder there, e.g.
+#   ln -s /path/to/interview_analysis/data/processed/transcriptions data/raw/sync_async
 data_dir: raw/sync_async
 
 conditions: [sync, async]
 within_subject: true
 
+# column names of the segment / turn tables (preprocessing/turns.py, notebooks)
 columns:
   # the first three come from the filename (VM05-1-Sync...), not the json
   participant: participant_id
@@ -31,30 +34,151 @@ condition_labels:
   Sync: sync
   Async: async
 
+# diarization labels
 speakers:
+  # UNKNOWN turns can be either person, we leave them out
   unknown_label: UNKNOWN
-  # SPEAKER_00 is not always the experimenter (about half the recordings
-  # are flipped), so roles have to be detected per interview
+  # SPEAKER_00 is not always the experimenter (flipped in about half the recordings),
+  # so roles are detected per recording (add_roles in preprocessing/turns.py)
   auto_detect_roles: true
+  # manual fixes, recording name: speaker label of the participant
+  # e.g. VM05-1-Sync.WAV: SPEAKER_01
+  participant_overrides: {}
 
-fillers:
-  - yeah
-  - yes
-  - okay
-  - ok
-  - mm-hmm
-  - mhm
-  - uh
-  - um
-  - right
+# answers made only of these words are kept as context but not scored;
+# interviewer turns made only of these words (backchannels) don't split an answer
+# (quoted on purpose: unquoted, YAML reads yes / no / on / off as booleans)
+fillers: ["yeah", "yes", "okay", "ok", "mm-hmm", "mhm", "mm", "hmm", "uh", "um", "right"]
 
-# first draft, to be discussed (see docs/coding_protocol.md)
+# Blinding: these words are replaced by "[...]" in everything the LLM sees.
+# Order cues ("last time", "first condition") stay: report it as a limitation.
+blind:
+  redact_terms: [sync, async, synchronous, asynchronous, synchronized, synchronised]
+  # regexes (case-insensitive), e.g. the recording intro "Subject number five, first condition."
+  redact_patterns:
+    - '\bsubject number \w+'
+    - '\b(first|second|1st|2nd)\s+(condition|session|trial)\b'
+  redaction: "[...]"
+
+# ---------------------------------------------------------------------------
+# Coding protocol. Single source of truth: the LLM prompt AND the human
+# codebook are generated from this (llm_coding/prompts.py).
+# Everything below is a DRAFT (status: draft) - Ema to rewrite + discuss.
+# ---------------------------------------------------------------------------
+
+# default anchors, a dimension can override them with its own `levels`
+score_levels:
+  0: Not present in the answer (or explicitly denied).
+  1: Vague or passing mention, or very uncertain ("maybe a little").
+  2: Clearly described but brief or mild.
+  3: Clearly described and sustained, or described in some detail.
+  4: Intense, vivid, or presented as central to the experience.
+
 coding_dimensions:
-  - name: presence
-    description: TODO
+  # First ideas
   - name: floating
-    description: TODO
-  - name: calm
-    description: TODO
+    status: draft
+    definition: >
+      The participant describes a sensation of floating, weightlessness, drifting,
+      or being suspended, as something felt in their own body.
+    includes:
+      - feeling light, weightless, suspended, drifting, carried
+      - a "yes" to a question about floating, when the answer confirms it was felt
+    excludes:
+      - describing objects that float in the scene, without a bodily feeling
+      - only repeating the interviewer's word without confirming it
+      # DECIDE: light-headed / dizzy = floating or not?
+      - feeling light-headed or dizzy, unless the BODY itself is described as light or weightless
+      # DECIDE: body moving up and down with the breath / the scene = floating or not?
+      - the body moving up and down (breathing, rocking), unless described as floating or drifting
+      - being outside one's body or disconnected from it (that is bodily_dissolution)
+    examples:
+      - question: Did you have a feeling of floating?
+        answer: Yeah, like I was drifting slowly, the whole time almost.
+        score: 3
+        status: lived
+        quote: like I was drifting slowly, the whole time almost
+        why: Clear, sustained bodily feeling of drifting.
+      - question: How did your body feel?
+        answer: A bit dizzy at the start, then normal.
+        score: 0
+        status: absent
+        quote: ""
+        why: Dizziness is not floating; the body is not described as light or weightless.
+
   - name: bodily_dissolution
-    description: TODO
+    status: draft
+    definition: >
+      The participant describes losing the sense of their own body or of its limits:
+      the body feels absent, blurred, merged with the surroundings, not their own, or
+      they feel outside of it / disconnected from it.
+    includes:
+      - not feeling one's body, body disappearing, boundaries dissolving
+      - feeling outside of it / out of the body, when confirmed in the answer
+      - feeling disconnected from one's body, or seeing the body as not oneself
+    excludes:
+      - simple relaxation or numbness from sitting still, without loss of boundaries
+      - floating or lightness alone (that is floating, it does not imply dissolution)
+      - feeling MORE aware of or more connected to one's body (that is the opposite)
+    examples:
+      - question: Did it ever feel like you were outside of it?
+        answer: Yes, a bit, for a few seconds. It was strange but nice.
+        score: 2
+        status: lived
+        quote: Yes, a bit, for a few seconds
+        why: >
+          No body words in the answer, but read with the question it confirms a brief,
+          lived experience of being outside the body.
+      - question: Did you feel like you were floating?
+        answer: Yes, I was floating the whole time.
+        score: 0
+        status: absent
+        quote: ""
+        why: Floating only; nothing about losing the body or its limits (code it under floating).
+
+  - name: presence
+    status: draft
+    definition: >
+      The participant describes feeling "there", inside the scene or the place shown,
+      as opposed to feeling in the lab / looking at a screen. It is about the PLACE,
+      not about the body.
+    includes:
+      - being there, being in the place, forgetting the room or the lab
+    excludes:
+      - describing what the scene looked like, without saying they felt in it
+      - being in / outside / disconnected from one's body (that is bodily_dissolution,
+        it says nothing about presence)
+      # DECIDE: mindfulness sense of "present in the moment" = presence or not?
+      - being "present in the moment" in the mindfulness sense, without being in the place
+    examples:
+      - question: Where did you feel you were?
+        answer: Honestly I forgot I was in the lab, I was by the lake.
+        score: 3
+        status: lived
+        quote: I forgot I was in the lab, I was by the lake
+        why: Clearly felt in the place instead of the room.
+
+  - name: calm
+    status: draft
+    definition: >
+      The participant describes feeling calm, relaxed, peaceful, or at ease.
+    includes:
+      - relaxed, peaceful, calm, quiet inside, at ease, slowing down
+      # DECIDE: being freed from one's thoughts = calm or not?
+      - feeling free from one's thoughts, when described as peaceful or relieving
+    excludes:
+      - describing the scene as calm (a calm lake) without saying they felt calm
+      # DECIDE: sleepy = calm or not?
+      - only sleepy or drowsy, without saying they felt calm or relaxed
+      - indifference, feeling nothing special (that is absent, not denied)
+      - only being more comfortable physically (position, temperature), without calm
+    
+    # to continue this with another example....
+    #examples:
+    #  - question: 
+    #    answer: 
+    #    score: 
+    #    status: 
+    #    quote: 
+    #    why: 
+

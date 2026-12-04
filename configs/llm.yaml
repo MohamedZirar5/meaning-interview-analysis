@@ -2,19 +2,46 @@
 # Local model only: the interviews must not leave our machines.
 
 provider: ollama
-model: qwen2.5:7b          # TODO pick the model + fix the exact version
-temperature: 0
-n_repeats: 3               # run several times to check stability (Törnberg 2024)
+host: http://localhost:11434
+# 14b for real runs, 7b to iterate on prompts quickly (MacBook Air M5, 24 GB).
+# The exact model digest is saved with every result, so runs stay traceable.
+model: qwen2.5:14b
+keep_alive: 30m
+# Qwen3 / Qwen3.5 "think" before answering by default: much slower, and we want the
+# rationale inside the JSON anyway. false = off. Use null for models without a
+# thinking mode (e.g. qwen2.5) if Ollama complains.
+think: false
 
+# main run: deterministic
+temperature: 0
+seed: 42
+
+# stability runs (Törnberg 2024): only on the validation sample / a subset,
+# with a small temperature and a different seed per run
+# to see if the coding is fragile...
+stability:
+  n_repeats: 3
+  temperature: 0.3
+
+# what the model sees along with each answer
 context:
   previous_exchanges: 2    # 1 or 2 previous Q/A pairs
   use_interview_summary: true
 
+summary:
+  max_words: 150           # max length given in prompt
+  num_ctx: 16384           # whole interview goes in, needs a big window
+
 scoring:
   scale: [0, 4]
-  status: [lived, hypothetical, denied]
-  return_quote: true
+  status: [lived, hypothetical, denied, absent]
+  # lived: the person actually experienced it
+  # hypthethical: f.ex.: "if I had.." or "I imagine..."
+  # denied: "no, that never happened..."
+  # absent: not mentioned
+  num_ctx: 8192            # Ollama's default is small and truncates silently
+  fuzzy_quote_threshold: 0.9
 
 validation:
-  n_human_coded: 50        # approx, to be confirmed
+  n_human_coded: 80        # ~80-100, stratified (see docs/coding_protocol.md)
   n_coders: 2

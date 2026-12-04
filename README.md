@@ -36,7 +36,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | explored |
 | 4. Sentiment with a model fine-tuned on transcribed speech (CMU-MOSEI) | Mohamed | `notebooks/03_mohamed_speech-sentiment.ipynb` | explored: better on speech, still no condition effect |
 | Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
-| Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | idea |
+| Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | in progress |
 | Human validation of the LLM scores | Ema + everyone | `llm_coding/validation.py` | idea |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 | Vocal / audio features | ? | — | later, if we have time |

@@ -16,7 +16,22 @@ outputs/
 *.xlsx
 *.pkl
 *.jsonl
+# pipeline outputs from the lab (file names seen in data/processed/)
+*.transcription.json
+*.sentiment.json
+*.topics.json
+*.kg.json
+*.ttl
 # (if you *really* need a small non-sensitive csv in the repo: git add -f)
+
+# personal notes / todo lists (local only)
+todo/
+docs/data.md
+
+# Claude Code files (local only)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
 
 # secrets / API keys
 .env
@@ -43,6 +58,8 @@ env/
 
 # editors / OS
 .vscode/
+*.code-workspace
 .idea/
 .DS_Store
+._*
 Thumbs.db
