@@ -58,6 +58,39 @@ def dimension_names(study: dict[str, Any]) -> list[str]:
     return [d["name"] for d in study.get("coding_dimensions", [])]
 
 
+def _one_line(text: Any) -> str:
+    return " ".join(str(text).split())
+
+
+def _bullets(title: str, items: Any) -> list[str]:
+    """A titled list, or nothing when there are no items."""
+    return ["", f"{title}:"] + [f"- {x}" for x in items] if items else []
+
+
+def _example_lines(ex: dict[str, Any]) -> list[str]:
+    out = [
+        "",
+        "Example:",
+        f'- Question: "{ex["question"]}"',
+        f'- Answer: "{ex["answer"]}"',
+        f'- Coding: score {ex["score"]}, {ex["status"]}, quote "{ex.get("quote", "")}"',
+    ]
+    if ex.get("why"):
+        out.append(f"- Why: {_one_line(ex['why'])}")
+    return out
+
+
+def _dimension_lines(d: dict[str, Any], default_levels: dict[Any, Any]) -> list[str]:
+    levels = d.get("levels") or default_levels
+    out = ["", f"### {d['name']}", "", f"Definition: {_one_line(d.get('definition', 'TODO'))}"]
+    out += _bullets("Counts", d.get("includes"))
+    out += _bullets("Does not count", d.get("excludes"))
+    out += _bullets("Score levels", [f"{k}: {v}" for k, v in levels.items()])
+    for ex in d.get("examples") or []:
+        out += _example_lines(ex)
+    return out
+
+
 def render_codebook(study: dict[str, Any], statuses: list[str] | None = None) -> str:
     """Markdown codebook: status definitions + one section per dimension."""
     statuses = statuses or list(STATUS_DEFINITIONS)
@@ -65,24 +98,7 @@ def render_codebook(study: dict[str, Any], statuses: list[str] | None = None) ->
     out = ["### Status (for each dimension)", ""]
     out += [f"- **{s}**: {STATUS_DEFINITIONS.get(s, '')}" for s in statuses]
     for d in study.get("coding_dimensions", []):
-        out += ["", f"### {d['name']}", "", f"Definition: {' '.join(str(d.get('definition', 'TODO')).split())}"]
-        if d.get("includes"):
-            out += ["", "Counts:"] + [f"- {x}" for x in d["includes"]]
-        if d.get("excludes"):
-            out += ["", "Does not count:"] + [f"- {x}" for x in d["excludes"]]
-        levels = d.get("levels") or default_levels
-        if levels:
-            out += ["", "Score levels:"] + [f"- {k}: {v}" for k, v in levels.items()]
-        for ex in d.get("examples") or []:
-            out += [
-                "",
-                "Example:",
-                f'- Question: "{ex["question"]}"',
-                f'- Answer: "{ex["answer"]}"',
-                f'- Coding: score {ex["score"]}, {ex["status"]}, quote "{ex.get("quote", "")}"',
-            ]
-            if ex.get("why"):
-                out.append(f"- Why: {' '.join(str(ex['why']).split())}")
+        out += _dimension_lines(d, default_levels)
     return "\n".join(out)
 
 

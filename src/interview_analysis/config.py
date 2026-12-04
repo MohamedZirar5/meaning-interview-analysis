@@ -27,6 +27,10 @@ def outputs_root() -> Path:
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
+    # paths can come from the command line: only read yaml files that are inside the repo
+    path = Path(path).resolve()
+    if path.suffix not in (".yaml", ".yml") or not path.is_relative_to(REPO_ROOT.resolve()):
+        raise ValueError(f"{path}: config files must be .yaml files inside the repo")
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 

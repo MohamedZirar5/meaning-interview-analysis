@@ -157,7 +157,9 @@ def test_pairs_follow_the_parts_of_a_split_recording():
 def test_redact():
     text = "Subject number ninety nine, first condition. The Sync one, not asynchronous."
     out = redact(text, STUDY)
-    assert "sync" not in out.lower() and "ninety" not in out and "first condition" not in out
+    assert "sync" not in out.lower()
+    assert "ninety" not in out
+    assert "first condition" not in out
 
 
 def test_prompts_are_blind_and_contain_protocol(pairs):
@@ -166,7 +168,8 @@ def test_prompts_are_blind_and_contain_protocol(pairs):
         assert f"### {d}" in system
     assert "Did it ever feel like you were outside of it?" in system  # anchor example
     user = scoring_user_prompt(pairs[0], [], "summary", STUDY)
-    assert "sync" not in user.lower() and "VM99" not in user
+    assert "sync" not in user.lower()
+    assert "VM99" not in user
 
 
 # ---------------------------------------------------------------- schema / checks
@@ -221,8 +224,10 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     r = rows[1]
     assert r["codes"]["bodily_dissolution"]["score"] == 2
     assert r["quote_match"]["bodily_dissolution"] == "exact"
-    assert r["warnings"] == [] and r["error"] is None
-    assert r["model_digest"] == "sha256:fake" and "condition" not in r
+    assert r["warnings"] == []
+    assert r["error"] is None
+    assert r["model_digest"] == "sha256:fake"
+    assert "condition" not in r
     assert chat.calls[-1]["options"]["num_ctx"] == LLM["scoring"]["num_ctx"]
 
     # resume: nothing left to do
@@ -231,7 +236,8 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     assert score_answers(pairs, STUDY, LLM, chat, scores_path, summaries, run=1,
                          log=lambda _: None) == 2
     opts = chat.calls[-1]["options"]
-    assert opts["seed"] == LLM["seed"] + 1 and opts["temperature"] == LLM["stability"]["temperature"]
+    assert opts["seed"] == LLM["seed"] + 1
+    assert opts["temperature"] == LLM["stability"]["temperature"]
 
 
 def test_review_two_models(tmp_path, pairs):
@@ -258,7 +264,8 @@ def test_review_two_models(tmp_path, pairs):
     assert [v[0] for v in variants] == ["fake-model", "other-model"]
     dims = dimension_names(STUDY)
     stats = stats_text(variants, rows, dims)
-    assert "calm: 1/2 same score" in stats and "floating: 2/2 same score" in stats
+    assert "calm: 1/2 same score" in stats
+    assert "floating: 2/2 same score" in stats
     page = review_html("VM99-1-Sync", pairs, [], variants, rows, dims)
     assert "Did it ever feel like you were outside of it?" in page
     assert page.count('class="disagree"') == 1  # only calm on the first answer
@@ -273,4 +280,5 @@ def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):
     score_answers(pairs, STUDY, LLM, BrokenChat(), tmp_path / "s.jsonl", {"VM99-1-Sync": "s"},
                   limit=1, log=lambda _: None)
     (row,) = read_jsonl(tmp_path / "s.jsonl")
-    assert row["codes"] is None and row["error"]
+    assert row["codes"] is None
+    assert row["error"]

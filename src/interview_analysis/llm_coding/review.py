@@ -132,22 +132,45 @@ def review_html(
 
     head = "".join(f"<th>{html.escape(variant_label(v))}</th>" for v in variants)
     for p in sorted(pairs, key=lambda p: p["index"]):
-        aid = p["answer_id"]
-        body, any_disagree = [], False
-        if not p["is_filler"]:
-            for d in dims:
-                scores = {rows[v][aid]["codes"][d]["score"] for v in variants
-                          if aid in rows[v] and rows[v][aid]["codes"]}
-                dis = len(scores) > 1
-                any_disagree |= dis
-                cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
-                body.append(f'<tr class="{"disagree" if dis else ""}"><td class="dim">{d}</td>{cells}</tr>')
-        cls = "pair" + (" filler" if p["is_filler"] else "") + (" has-disagree" if any_disagree else "")
-        h.append(f'<div class="{cls}"><div class="muted">#{p["index"]:03d}'
-                 f'{" · filler, not scored" if p["is_filler"] else ""}</div>')
-        h.append(f'<div class="q"><b>Q:</b> {html.escape(p["question"]) or "<i>(none)</i>"}</div>')
-        h.append(f'<div class="a"><b>A:</b> {html.escape(p["answer"])}</div>')
-        if body:
-            h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
-        h.append("</div>")
+        h.append(_pair_html(p, variants, rows, dims, head))
+    return "\n".join(h)
+
+
+def _dimension_rows(
+    aid: str,
+    variants: list[Variant],
+    rows: dict[Variant, dict[str, dict[str, Any]]],
+    dims: list[str],
+) -> tuple[list[str], bool]:
+    """One table row per dimension, and whether any dimension has different scores."""
+    body, any_disagree = [], False
+    for d in dims:
+        scores = {rows[v][aid]["codes"][d]["score"] for v in variants
+                  if aid in rows[v] and rows[v][aid]["codes"]}
+        dis = len(scores) > 1
+        any_disagree |= dis
+        cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
+        body.append(f'<tr class="{"disagree" if dis else ""}"><td class="dim">{d}</td>{cells}</tr>')
+    return body, any_disagree
+
+
+def _pair_html(
+    p: dict[str, Any],
+    variants: list[Variant],
+    rows: dict[Variant, dict[str, dict[str, Any]]],
+    dims: list[str],
+    head: str,
+) -> str:
+    body, any_disagree = ([], False) if p["is_filler"] else _dimension_rows(
+        p["answer_id"], variants, rows, dims)
+    cls = "pair" + (" filler" if p["is_filler"] else "") + (" has-disagree" if any_disagree else "")
+    h = [
+        (f'<div class="{cls}"><div class="muted">#{p["index"]:03d}'
+         f'{" · filler, not scored" if p["is_filler"] else ""}</div>'),
+        f'<div class="q"><b>Q:</b> {html.escape(p["question"]) or "<i>(none)</i>"}</div>',
+        f'<div class="a"><b>A:</b> {html.escape(p["answer"])}</div>',
+    ]
+    if body:
+        h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
+    h.append("</div>")
     return "\n".join(h)

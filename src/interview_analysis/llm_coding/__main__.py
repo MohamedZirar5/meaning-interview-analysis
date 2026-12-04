@@ -31,7 +31,7 @@ def _paths(study: dict) -> dict[str, Path]:
             "scores": out / "llm_scores.jsonl"}
 
 
-def cmd_prepare(args, study, llm_cfg) -> None:
+def cmd_prepare(args, study) -> None:
     from interview_analysis.preprocessing.qa_pairs import build_qa_pairs
     from interview_analysis.preprocessing.turns import (
         PARTICIPANT,
@@ -118,7 +118,7 @@ def cmd_score(args, study, llm_cfg) -> None:
     print(f"{n} answers scored -> {_paths(study)['scores']}")
 
 
-def cmd_review(args, study, llm_cfg) -> None:
+def cmd_review(args, study) -> None:
     from interview_analysis.llm_coding.prompts import dimension_names
     from interview_analysis.llm_coding.review import collect, review_html, stats_text
 
@@ -141,7 +141,7 @@ def cmd_review(args, study, llm_cfg) -> None:
     print(f"-> {out}  (local only, contains interview text)")
 
 
-def cmd_codebook(args, study, llm_cfg) -> None:
+def cmd_codebook(study, llm_cfg) -> None:
     print(f"# Codebook: {study['name']}\n")
     print(render_codebook(study, llm_cfg.get("scoring", {}).get("status")))
 
@@ -172,8 +172,16 @@ def main() -> None:
     args = ap.parse_args()
     study = load_study(args.study)
     llm_cfg = load_llm_config(args.llm_config)
-    {"prepare": cmd_prepare, "summarize": cmd_summarize, "score": cmd_score,
-     "review": cmd_review, "codebook": cmd_codebook}[args.cmd](args, study, llm_cfg)
+    if args.cmd == "prepare":
+        cmd_prepare(args, study)
+    elif args.cmd == "summarize":
+        cmd_summarize(args, study, llm_cfg)
+    elif args.cmd == "score":
+        cmd_score(args, study, llm_cfg)
+    elif args.cmd == "review":
+        cmd_review(args, study)
+    else:
+        cmd_codebook(study, llm_cfg)
 
 
 if __name__ == "__main__":
