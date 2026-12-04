@@ -43,6 +43,15 @@ comparatives:
   less: '\b(less|weaker|worse|harder|not as|lower|shorter|fewer|smaller|decreas\w*|reduced)\b'
   same: '\b(same|similar|similarly|no difference|didn''t change|like before|as before)\b'
 
+# Spoken fillers, ignored when labelling themes.
+filler_words: [uh, um, hmm, mm, mhm, yeah, yes, okay, ok, right, ah, oh]
+
+# Experiential themes (analysis/topics.py).
+themes:
+  n_clusters: 6
+  min_words: 6                       # participant segments shorter than this are ignored
+  embedding_model: all-MiniLM-L6-v2  # must be cached locally (no download on the transcripts)
+
 analysis:
   rt_min: 0.05      # s; shorter latencies are treated as snapped timestamps
   rt_max: 15.0

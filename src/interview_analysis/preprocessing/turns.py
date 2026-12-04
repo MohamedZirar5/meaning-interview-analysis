@@ -112,3 +112,22 @@ def extract_qa_pairs(interviews: list[dict[str, Any]], study: dict[str, Any]) ->
     df["log_words"] = np.log(df["a_words"].clip(lower=1))
     df["direct_yes_no"] = df["atype"].isin(["yes", "no"]).astype(float)
     return df
+
+
+def all_transitions(interviews: list[dict[str, Any]]) -> pd.DataFrame:
+    """Latency of every experimenter -> participant transition, for quality checks."""
+    rows = []
+    for iv in interviews:
+        turns = build_turns(iv["exp_segs"], iv["part_segs"])
+        for turn, nxt in zip(turns[:-1], turns[1:], strict=True):
+            if turn["role"] == "exp" and nxt["role"] == "part":
+                rows.append(
+                    {
+                        "interview_id": iv["interview_id"],
+                        "participant": iv["participant"],
+                        "session": iv["session"],
+                        "condition": iv["condition"],
+                        "latency": nxt["start"] - turn["end"],
+                    }
+                )
+    return pd.DataFrame(rows)
