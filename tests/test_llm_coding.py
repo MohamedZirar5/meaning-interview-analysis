@@ -27,6 +27,8 @@ from interview_analysis.llm_coding.score import score_answers
 from interview_analysis.llm_coding.summarize import load_summaries, summarize_interviews
 from interview_analysis.preprocessing.qa_pairs import build_qa_pairs
 from interview_analysis.preprocessing.turns import (
+    INTERVIEWER,
+    PARTICIPANT,
     add_metadata,
     add_roles,
     build_turns,
@@ -53,7 +55,7 @@ FAKE = {
         (2.0, "Okay, let's start. How was the sync phase for you?"),
         (10.0, "Mm-hmm."),  # backchannel in the middle of the answer
         (20.0, "Did it ever feel like you were outside of it?"),
-        (25.0, "And the water?"),
+        (25.0, "Okay, thank you."),
     ],
     "SPEAKER_01": [
         (5.0, "It was calm, I liked the lake a lot."),
@@ -128,8 +130,21 @@ def test_roles_and_pairs(pairs):
     assert pairs[0]["answer"] == "It was calm, I liked the lake a lot. And I felt really light, like drifting."
     assert pairs[1]["question"] == "Did it ever feel like you were outside of it?"
     assert not pairs[1]["is_filler"]  # "Yes, a bit..." is short but NOT a filler
-    assert pairs[2]["is_filler"]
+    assert pairs[2]["is_filler"]  # "Yeah." after "Okay, thank you."
     assert "something" not in " ".join(p["question"] + p["answer"] for p in pairs)  # UNKNOWN dropped
+
+
+def test_yes_after_a_question_is_not_a_filler():
+    turns = pd.DataFrame([
+        ("interviewer", "Did you feel like floating?"), ("participant", "Yes."),
+        ("interviewer", "Okay."), ("participant", "Yeah."),
+        ("interviewer", "And the water? Hmm, okay."), ("participant", "Mm-hmm."),
+    ], columns=["role", "text"]).assign(
+        recording="VM99-1-Sync.WAV", interview="VM99-1-Sync", participant="VM99", order=1,
+        condition="sync", start=0.0, end=1.0, turn=range(6))
+    turns["role"] = turns["role"].map({"interviewer": INTERVIEWER, "participant": PARTICIPANT})
+    pairs = build_qa_pairs(turns, STUDY["fillers"])
+    assert pairs["is_filler"].tolist() == [False, True, True]
 
 
 def test_pairs_follow_the_parts_of_a_split_recording():
