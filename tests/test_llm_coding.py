@@ -274,10 +274,46 @@ def test_review_two_models(tmp_path, pairs):
     dims = dimension_names(STUDY)
     stats = stats_text(variants, rows, dims)
     assert "calm: 1/2 same score" in stats and "floating: 2/2 same score" in stats
-    page = review_html("VM99-1-Sync", pairs, [], variants, rows, dims)
+    page = review_html("VM99-1-Sync", {"VM99-1-Sync": pairs}, [], variants, rows, dims, STUDY)
     assert "Did it ever feel like you were outside of it?" in page
-    assert page.count('class="disagree"') == 1  # only calm on the first answer
+    assert page.count('class="disagree') == 1  # only calm on the first answer
+    assert page.count('class="found"') == 1  # bodily_dissolution, both models agree
     assert "filler, not scored" in page
+    assert "[...] phase" in page and "<details>" in page  # redacted text, original folded
+    assert 'id="dim"' in page and 'data-dim="calm"' in page
+
+    # a second interview nobody scored: listed in the index, cells "not scored"
+    other = [{**p, "interview_id": "VM99-2-Async", "answer_id": p["answer_id"].replace("1-Sync", "2-Async")}
+             for p in pairs]
+    page = review_html("pilot", {"VM99-1-Sync": pairs, "VM99-2-Async": other}, [], variants,
+                       rows, dims, STUDY)
+    assert 'href="#VM99-2-Async"' in page and "not scored" in page
+
+
+def test_review_command_uses_pilot_interviews(tmp_path, monkeypatch, pairs):
+    from argparse import Namespace
+
+    from interview_analysis.llm_coding.__main__ import cmd_review
+    from interview_analysis.llm_coding.io import write_jsonl
+
+    monkeypatch.setenv("INTERVIEW_OUTPUTS_ROOT", str(tmp_path))
+    out = tmp_path / STUDY["name"]
+    out.mkdir()
+    write_jsonl(out / "qa_pairs.jsonl", pairs)
+    score_answers(pairs, STUDY, LLM, FakeChat(), out / "llm_scores.jsonl", {"VM99-1-Sync": "s"},
+                  log=lambda _: None)
+    args = Namespace(interview=None, model=None)
+
+    with pytest.raises(SystemExit, match="pilot_interviews"):
+        cmd_review(args, {**STUDY, "pilot_interviews": []}, LLM)
+    cmd_review(args, {**STUDY, "pilot_interviews": ["VM99-1-Sync"]}, LLM)
+    assert "Did it ever feel" in (out / "review" / "pilot.html").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="VM00"):
+        cmd_review(Namespace(interview=["VM00-1-Sync"], model=None), STUDY, LLM)
+
+
+def test_study_config_has_a_pilot_list():
+    assert isinstance(STUDY.get("pilot_interviews"), list)
 
 
 def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):

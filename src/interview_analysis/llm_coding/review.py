@@ -1,5 +1,6 @@
-"""Side by side review of one interview: question, answer, and the coding of every
-variant (model x prompt version x run) that scored it.
+"""Side by side review of one or more interviews (by default the pilot interviews of the
+study yaml): question, answer, and the coding of every variant (model x prompt version
+x run) that scored them. This is what we use to tune the prompt.
 
 Writes a self-contained HTML file under outputs/<study>/review/ (gitignored, contains
 interview text: never commit or share it). The terminal summary only prints counts.
@@ -11,6 +12,8 @@ import html
 from collections import defaultdict
 from itertools import combinations
 from typing import Any
+
+from interview_analysis.llm_coding.prompts import redact
 
 Variant = tuple[str, str, int]  # model, prompt_version, run
 
@@ -78,18 +81,39 @@ def stats_text(
 
 _CSS = """
 body{font:15px/1.45 -apple-system,system-ui,sans-serif;max-width:1400px;margin:24px auto;padding:0 16px;color:#1d1d1f}
-h1{font-size:20px} .muted{color:#6e6e73} .warn{color:#b25000}
+h1{font-size:20px} h2{font-size:17px;margin-top:32px} .muted{color:#6e6e73} .warn{color:#b25000}
 .summary{background:#f5f5f7;border-radius:8px;padding:10px 14px;margin:8px 0}
+.controls{position:sticky;top:0;background:#fff;padding:8px 0;border-bottom:1px solid #d2d2d7;z-index:1}
+.controls label{margin-right:18px}
 .pair{border-top:1px solid #d2d2d7;padding:14px 0} .pair.filler{opacity:.45}
-.q{color:#6e6e73;margin:4px 0} .a{margin:4px 0 10px}
+.q{color:#6e6e73;margin:4px 0} .a{margin:4px 0 10px} details{font-size:13px;margin:0 0 8px}
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}
+table.counts{width:auto;table-layout:auto;margin:8px 0 16px} table.counts td{text-align:right}
+table.counts td:first-child{text-align:left}
 th,td{border:1px solid #e5e5ea;padding:6px 8px;vertical-align:top;text-align:left}
 th{background:#fafafa;font-weight:600} td.dim{width:140px;font-weight:600}
 tr.disagree td.dim{background:#fff4d6}
 .s0{color:#8e8e93} .s1,.s2{background:#eef6ff} .s3,.s4{background:#d9ecff}
 .score{font-weight:700} .quote{font-style:italic;margin:3px 0} .why{color:#6e6e73}
 .qbad{color:#c00} label{user-select:none}
-body.only-disagree .pair:not(.has-disagree){display:none}
+"""
+
+# hides the dimension rows that are not selected, then the answers with nothing left to show
+_JS = """
+function applyFilters(){
+  const dim = document.getElementById('dim').value;
+  const onlyDis = document.getElementById('only-disagree').checked;
+  const onlyFound = document.getElementById('only-found').checked;
+  document.querySelectorAll('.pair').forEach(p => {
+    let dis = false, found = false;
+    p.querySelectorAll('tr[data-dim]').forEach(r => {
+      const show = !dim || r.dataset.dim === dim;
+      r.hidden = !show;
+      if (show) { dis ||= r.classList.contains('disagree'); found ||= r.classList.contains('found'); }
+    });
+    p.hidden = (onlyDis && !dis) || (onlyFound && !found);
+  });
+}
 """
 
 
@@ -111,43 +135,112 @@ def _cell(row: dict[str, Any] | None, dim: str) -> str:
     return f'<td class="s{c["score"]}">{"".join(parts)}</td>'
 
 
-def review_html(
-    interview_id: str,
-    pairs: list[dict[str, Any]],
-    summaries: list[dict[str, Any]],
+def _scores(
+    aid: str, dim: str, variants: list[Variant], rows: dict[Variant, dict[str, dict[str, Any]]]
+) -> list[int]:
+    return [rows[v][aid]["codes"][dim]["score"] for v in variants
+            if aid in rows[v] and rows[v][aid]["codes"]]
+
+
+def _counts_html(
+    interviews: dict[str, list[dict[str, Any]]],
     variants: list[Variant],
     rows: dict[Variant, dict[str, dict[str, Any]]],
     dims: list[str],
 ) -> str:
-    h = [f"<!doctype html><meta charset=utf-8><title>review {html.escape(interview_id)}</title>",
-         f"<style>{_CSS}</style>",
-         f"<h1>Review: {html.escape(interview_id)}</h1>",
-         '<p class="muted">Local only: contains interview text. Do not commit or share.</p>',
-         ('<p><label><input type=checkbox onchange="document.body.classList.toggle('
-          "'only-disagree',this.checked)\"> show only answers where the variants disagree"
-          "</label></p>")]
-    for s in summaries:
-        h.append(f'<div class="summary"><b>Summary</b> <span class="muted">({html.escape(s["model"])}'
-                 f' · prompt {s["prompt_version"][:6]})</span><br>{html.escape(s["summary"])}</div>')
+    """Counts at the top of the page: per variant, then per interview (links to the sections)."""
+    ids = [p["answer_id"] for ps in interviews.values() for p in ps if not p["is_filler"]]
+    dim_head = "".join(f"<th>{html.escape(d)}</th>" for d in dims)
+    h = ["<h2>Counts</h2>", '<p class="muted">Answers with a score &gt; 0, per dimension.</p>',
+         (f"<table class=counts><tr><th>variant</th><th>scored</th><th>errors</th>"
+          f"<th>warnings</th>{dim_head}</tr>")]
+    for v in variants:
+        rs = [rows[v][i] for i in ids if i in rows[v]]
+        ok = [r for r in rs if r["codes"]]
+        n_found = "".join(f"<td>{sum(r['codes'][d]['score'] > 0 for r in ok)}</td>" for d in dims)
+        h.append(f"<tr><td>{html.escape(variant_label(v))}</td><td>{len(ok)}/{len(ids)}</td>"
+                 f"<td>{sum(1 for r in rs if r['error'])}</td>"
+                 f"<td>{sum(len(r['warnings']) for r in rs)}</td>{n_found}</tr>")
+    if len(variants) > 1:
+        n_dis = "".join(f"<td>{sum(len(set(_scores(i, d, variants, rows))) > 1 for i in ids)}</td>"
+                        for d in dims)
+        h.append(f'<tr><td><b>variants disagree</b></td><td colspan=3></td>{n_dis}</tr>')
+    h.append("</table>")
+
+    if len(interviews) > 1:
+        h.append("<table class=counts><tr><th>interview</th><th>answers to score</th>"
+                 "<th>score &gt; 0 somewhere</th><th>variants disagree</th></tr>")
+        for iid, ps in interviews.items():
+            own = [p["answer_id"] for p in ps if not p["is_filler"]]
+            found = sum(any(s > 0 for d in dims for s in _scores(i, d, variants, rows)) for i in own)
+            dis = sum(any(len(set(_scores(i, d, variants, rows))) > 1 for d in dims) for i in own)
+            h.append(f'<tr><td><a href="#{html.escape(iid)}">{html.escape(iid)}</a></td>'
+                     f"<td>{len(own)}</td><td>{found}</td><td>{dis}</td></tr>")
+        h.append("</table>")
+    return "\n".join(h)
+
+
+def _text_html(label: str, original: str, seen: str, css: str) -> str:
+    """The text as the model saw it (redacted), the original only if it differs."""
+    out = f'<div class="{css}"><b>{label}:</b> {html.escape(seen) or "<i>(none)</i>"}</div>'
+    if seen != original:
+        out += f"<details><summary class=muted>original</summary>{html.escape(original)}</details>"
+    return out
+
+
+def review_html(
+    title: str,
+    interviews: dict[str, list[dict[str, Any]]],
+    summaries: list[dict[str, Any]],
+    variants: list[Variant],
+    rows: dict[Variant, dict[str, dict[str, Any]]],
+    dims: list[str],
+    study: dict[str, Any],
+) -> str:
+    """One page for several interviews: counts, filters, then every answer with its codes.
+
+    `interviews` maps interview_id -> its Q/A pairs, in the order of the page.
+    """
+    options = "".join(f'<option value="{html.escape(d)}">{html.escape(d)}</option>' for d in dims)
+    h = [f"<!doctype html><meta charset=utf-8><title>review {html.escape(title)}</title>",
+         f"<style>{_CSS}</style><script>{_JS}</script>",
+         f"<h1>Review: {html.escape(title)}</h1>",
+         ('<p class="muted">Local only: contains interview text. Do not commit or share. '
+          "Questions and answers are shown as the model saw them, [...] = removed words.</p>"),
+         _counts_html(interviews, variants, rows, dims),
+         ('<div class="controls">'
+          f'<label>dimension <select id="dim" onchange="applyFilters()">'
+          f'<option value="">all</option>{options}</select></label>'
+          '<label><input type=checkbox id="only-disagree" onchange="applyFilters()"> '
+          "only answers where the variants disagree</label>"
+          '<label><input type=checkbox id="only-found" onchange="applyFilters()"> '
+          "only answers with a score &gt; 0</label></div>")]
 
     head = "".join(f"<th>{html.escape(variant_label(v))}</th>" for v in variants)
-    for p in sorted(pairs, key=lambda p: p["index"]):
-        aid = p["answer_id"]
-        body, any_disagree = [], False
-        if not p["is_filler"]:
-            for d in dims:
-                scores = {rows[v][aid]["codes"][d]["score"] for v in variants
-                          if aid in rows[v] and rows[v][aid]["codes"]}
-                dis = len(scores) > 1
-                any_disagree |= dis
-                cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
-                body.append(f'<tr class="{"disagree" if dis else ""}"><td class="dim">{d}</td>{cells}</tr>')
-        cls = "pair" + (" filler" if p["is_filler"] else "") + (" has-disagree" if any_disagree else "")
-        h.append(f'<div class="{cls}"><div class="muted">#{p["index"]:03d}'
-                 f'{" · filler, not scored" if p["is_filler"] else ""}</div>')
-        h.append(f'<div class="q"><b>Q:</b> {html.escape(p["question"]) or "<i>(none)</i>"}</div>')
-        h.append(f'<div class="a"><b>A:</b> {html.escape(p["answer"])}</div>')
-        if body:
-            h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
-        h.append("</div>")
+    for iid, pairs in interviews.items():
+        h.append(f'<h2 id="{html.escape(iid)}">{html.escape(iid)}</h2>')
+        for s in summaries:
+            if s["interview_id"] == iid:
+                h.append(f'<div class="summary"><b>Summary</b> <span class="muted">'
+                         f'({html.escape(s["model"])} · prompt {s["prompt_version"][:6]})</span>'
+                         f'<br>{html.escape(s["summary"])}</div>')
+        for p in sorted(pairs, key=lambda p: p["index"]):
+            aid = p["answer_id"]
+            body = []
+            if not p["is_filler"]:
+                for d in dims:
+                    scores = _scores(aid, d, variants, rows)
+                    cls = " ".join(c for c, on in (("disagree", len(set(scores)) > 1),
+                                                   ("found", any(s > 0 for s in scores))) if on)
+                    cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
+                    body.append(f'<tr class="{cls}" data-dim="{html.escape(d)}">'
+                                f'<td class="dim">{html.escape(d)}</td>{cells}</tr>')
+            h.append(f'<div class="pair{" filler" if p["is_filler"] else ""}">'
+                     f'<div class="muted">#{p["index"]:03d}'
+                     f'{" · filler, not scored" if p["is_filler"] else ""}</div>')
+            h.append(_text_html("Q", p["question"], redact(p["question"], study), "q"))
+            h.append(_text_html("A", p["answer"], redact(p["answer"], study), "a"))
+            if body:
+                h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
+            h.append("</div>")
     return "\n".join(h)

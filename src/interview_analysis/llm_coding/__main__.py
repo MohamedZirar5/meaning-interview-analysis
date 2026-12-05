@@ -3,6 +3,7 @@
     python -m interview_analysis.llm_coding prepare   --study sync_async [--data-dir data]
     python -m interview_analysis.llm_coding summarize --study sync_async --limit-interviews 1
     python -m interview_analysis.llm_coding score     --study sync_async --limit 20
+    python -m interview_analysis.llm_coding review    --study sync_async  # pilot interviews
     python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
     python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
 
@@ -122,21 +123,36 @@ def cmd_review(args, study, llm_cfg) -> None:
     from interview_analysis.llm_coding.prompts import dimension_names
     from interview_analysis.llm_coding.review import collect, review_html, stats_text
 
-    pairs = [p for p in _pairs(study) if p["interview_id"] == args.interview]
-    if not pairs:
-        raise SystemExit(f"no answers for interview {args.interview}")
-    ids = {p["answer_id"] for p in pairs}
-    variants, rows = collect(read_jsonl(_paths(study)["scores"]), ids, args.model)
+    if args.interview:
+        ids = list(dict.fromkeys(args.interview))
+        name = ids[0] if len(ids) == 1 else "selection"
+    else:
+        ids, name = list(dict.fromkeys(study.get("pilot_interviews") or [])), "pilot"
+        if not ids:
+            raise SystemExit("no pilot_interviews in the study yaml: add some, or pass --interview")
+    all_pairs = _pairs(study)
+    interviews = {i: [p for p in all_pairs if p["interview_id"] == i] for i in ids}
+    unknown = [i for i, ps in interviews.items() if not ps]
+    if unknown:
+        raise SystemExit(f"no answers for interview(s) {unknown}")
+    answer_ids = {p["answer_id"] for ps in interviews.values() for p in ps}
+    variants, rows = collect(read_jsonl(_paths(study)["scores"]), answer_ids, args.model)
     if not variants:
-        raise SystemExit("this interview has not been scored yet")
+        raise SystemExit("none of these interviews has been scored yet")
+    scored = {a for r in rows.values() for a in r}
+    not_scored = [i for i, ps in interviews.items() if not any(p["answer_id"] in scored for p in ps)]
     summaries = [s for s in read_jsonl(_paths(study)["summaries"])
-                 if s["interview_id"] == args.interview
+                 if s["interview_id"] in interviews
                  and (not args.model or s["model"] in args.model)]
     dims = dimension_names(study)
-    out = study_outputs_dir(study) / "review" / f"{args.interview}.html"
+    out = study_outputs_dir(study) / "review" / f"{name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(review_html(args.interview, pairs, summaries, variants, rows, dims),
+    out.write_text(review_html(name, interviews, summaries, variants, rows, dims, study),
                    encoding="utf-8")
+    n_todo = sum(not p["is_filler"] for ps in interviews.values() for p in ps)
+    print(f"{len(interviews)} interview(s), {n_todo} answers to score")
+    if not_scored:
+        print(f"not scored yet: {not_scored}")
     print(stats_text(variants, rows, dims))  # counts only, safe to paste
     print(f"-> {out}  (local only, contains interview text)")
 
@@ -166,7 +182,9 @@ def main() -> None:
                            help="0 = main run; 1, 2... = stability runs (other seed, temp)")
             p.add_argument("--answers", help="text file with one answer_id per line")
         if name == "review":
-            p.add_argument("--interview", required=True, help="e.g. VM05-1-Sync")
+            p.add_argument("--interview", action="append",
+                           help="e.g. VM05-1-Sync (repeatable); default: pilot_interviews "
+                           "of the study yaml")
             p.add_argument("--model", action="append",
                            help="only these models (repeatable); default: all")
     args = ap.parse_args()

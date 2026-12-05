@@ -24,7 +24,7 @@ python -m interview_analysis.llm_coding score     --study sync_async --interview
 python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
 ```
 
-The last command writes `outputs/sync_async/review/VM05-1-Sync.html`, open it in a browser to read the answers with their codes. Leave out `--interview` to run on every interview. `score` prints the time per answer and how long is left, and every stage can be stopped and started again. If Ollama complains about `think`, set `think: null` in `configs/llm.yaml`.
+The last command writes `outputs/sync_async/review/VM05-1-Sync.html`, open it in a browser to read the answers with their codes. For `summarize` and `score`, leave out `--interview` to run on every interview. `score` prints the time per answer and how long is left, and every stage can be stopped and started again. If Ollama complains about `think`, set `think: null` in `configs/llm.yaml`.
 
 ## Goal
 
@@ -50,7 +50,7 @@ Everything runs locally with [Ollama](https://ollama.com), the interviews never 
 python -m interview_analysis.llm_coding prepare   --study sync_async  # question/answer pairs
 python -m interview_analysis.llm_coding summarize --study sync_async  # one neutral summary per interview
 python -m interview_analysis.llm_coding score     --study sync_async  # scores, quotes and status for every answer
-python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
+python -m interview_analysis.llm_coding review    --study sync_async  # the pilot interviews
 python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
 ```
 
@@ -58,13 +58,13 @@ python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.
 
 `score` makes one call per answer. The model gets the coding protocol, the interview summary, the 2 previous exchanges, the question and the answer, with the condition names removed. It has to answer in a fixed JSON format: for each dimension a quote, a short rationale, a status and a score from 0 to 4. We then check that the quote really is in the answer and that status and score fit together (absent or denied means 0). Each result is saved with the model, the prompt version, the seed and the temperature, so a run can always be traced back. Changing the codebook changes the prompt version, and the answers get scored again.
 
-`review` writes an HTML page for one interview, with the codes of every prompt version side by side and an option to show only the answers where they differ. This is what we use to tune the prompt. It contains interview text, so it stays local.
+`review` writes one HTML page for the pilot interviews (`pilot_interviews` in the study config), or for the ones given with `--interview`. Every model and prompt version that scored them is shown side by side. At the top there are counts per variant and per interview, then you can filter by dimension and show only the answers where the variants disagree or where something was found. Questions and answers are shown as the model saw them, with the removed words. This is what we use to tune the prompt. It contains interview text, so it stays local.
 
 `codebook` prints the coding protocol. The humans get the exact same text as the model.
 
 Outputs go to `outputs/<study>/` (gitignored). Every stage skips what is already done, so you can stop it and start again.
 
-The prompt is tuned on a few pilot interviews, then frozen. After that two of us code a sample of answers by hand, blind, from the other interviews, and we only keep the dimensions where the model agrees with us about as well as we agree with each other ([notebooks/04_mohamed_llm-validation.ipynb](notebooks/04_mohamed_llm-validation.ipynb)).
+The prompt is tuned on a few pilot interviews (listed once in the study config, the validation notebook reads the same list), then frozen. After that two of us code a sample of answers by hand, blind, from the other interviews, and we only keep the dimensions where the model agrees with us about as well as we agree with each other ([notebooks/04_mohamed_llm-validation.ipynb](notebooks/04_mohamed_llm-validation.ipynb)).
 
 ## Status
 
@@ -75,7 +75,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | Question/answer pairs | Mohamed | `preprocessing/qa_pairs.py` | done |
 | Pipeline: summaries, scoring, quote and consistency checks | Ema | `llm_coding/` | in progress |
 | Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | in progress (draft) |
-| Prompt tuning on pilot interviews | everyone | `llm_coding review` | idea, waits for the dimensions |
+| Prompt tuning on pilot interviews | everyone | `llm_coding review` | in progress, review page ready, waits for the dimensions and the pilot list |
 | Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
 | Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |

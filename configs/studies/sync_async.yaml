@@ -60,6 +60,11 @@ blind:
     - '\b(first|second|1st|2nd)\s+(condition|session|trial)\b'
   redaction: "[...]"
 
+# Interviews we use to tune the prompt (`llm_coding review` without --interview).
+# They are left out of the human validation sample (notebooks/04_mohamed_llm-validation.ipynb).
+# Pick a few, from both conditions, e.g. [VM05-1-Sync, VM05-2-Async]
+pilot_interviews: []
+
 # ---------------------------------------------------------------------------
 # Coding protocol. Single source of truth: the LLM prompt AND the human
 # codebook are generated from this (llm_coding/prompts.py).
