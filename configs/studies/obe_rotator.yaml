@@ -1,16 +1,25 @@
 # VR Out-of-Body Illusion (Rotator) study: one interview per participant after all conditions,
 # with cued recall of the transverse, sagittal and vestibular-only conditions (fixed order).
+
 name: obe_rotator
-data_dir: data/raw/obe_rotator
+description: >
+  One interview per participant, after all conditions; the conditions are recalled within
+  the interview, so there is no between-session comparison.
 
-transcripts:
-  glob: "*.transcription.json"
-  # Files live in one folder per participant (VM01/, VM02/...); the participant id comes from the folder name.
-  filename_pattern: '^(?P<file_id>\d+)\..+?\.(?P<speaker>SPEAKER_\d+)\.transcription\.json$'
-  participant_from_folder: true
-  skip_if_name_contains: [".transtemp."]
+# relative to the data root (see config.py); one folder per participant (VM01/, VM02/...)
+data_dir: raw/obe_rotator
 
-conditions: {}   # conditions are recalled within a single interview, not separate sessions
+conditions: []
+within_subject: false
+
+# recordings are called 0007.WAV: the number is the participant
+filename_pattern: '^(?P<participant>\d+)'
+
+speakers:
+  unknown_label: UNKNOWN
+  participant_overrides: {}
+
+fillers: ["yeah", "yes", "okay", "ok", "mm-hmm", "mhm", "mm", "hmm", "uh", "um", "right"]
 
 topics:
   motion: '\b(rotat\w*|spin\w*|chair|dizz\w*|mov(?:e|ed|es|ing|ement)\w*|vestibular|vertigo|stop\w*)\b'

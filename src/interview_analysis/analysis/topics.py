@@ -1,7 +1,7 @@
 """Experiential themes: cluster participant segments in embedding space and compare theme shares.
 
 Ported from the Week-1 exploration, with one fix: segments come from the participant as
-identified by `preprocessing.speakers` (content-based roles). The Week-1 version always took
+identified by `add_roles` (preprocessing/turns.py). The Week-1 version always took
 SPEAKER_01 as the participant, which is the experimenter in about half of the Sync/Async
 interviews.
 """
@@ -16,25 +16,25 @@ from scipy import stats
 from sklearn.cluster import KMeans
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
+from ..preprocessing.turns import PARTICIPANT, add_metadata
 from .stats import bh_fdr
 
 
-def participant_segments(interviews: list[dict[str, Any]], min_words: int = 6) -> pd.DataFrame:
-    """One row per participant segment with at least `min_words` words."""
-    rows = [
-        {
-            "interview_id": iv["interview_id"],
-            "participant": iv["participant"],
-            "session": iv["session"],
-            "condition": iv["condition"],
-            "text": seg["text"],
-            "n_words": len(seg["text"].split()),
-        }
-        for iv in interviews
-        for seg in iv["part_segs"]
-        if len(seg["text"].split()) >= min_words
-    ]
-    return pd.DataFrame(rows)
+def participant_segments(
+    segments: pd.DataFrame, turns: pd.DataFrame, study: dict[str, Any], min_words: int = 6
+) -> pd.DataFrame:
+    """Participant segments with at least `min_words` words, with interview metadata.
+
+    segments: load_segments(); turns: the output of add_roles (only its recording / speaker / role
+    columns are used). Segments are kept rather than whole turns so that long answers do not
+    dominate a theme.
+    """
+    roles = turns[["recording", "speaker", "role"]].drop_duplicates(["recording", "speaker"])
+    seg = segments.merge(roles, on=["recording", "speaker"], how="inner")
+    seg = seg[seg["role"] == PARTICIPANT]
+    seg = add_metadata(seg, study).rename(columns={"interview": "interview_id"})
+    seg = seg.assign(n_words=seg["text"].str.split().str.len())
+    return seg[seg["n_words"] >= min_words].reset_index(drop=True)
 
 
 def embed_texts(texts: list[str], model_name: str = "all-MiniLM-L6-v2") -> np.ndarray:
@@ -86,7 +86,7 @@ def theme_proportions(segments: pd.DataFrame, labels: np.ndarray, n_clusters: in
     )
     props = 100.0 * counts.div(counts.sum(axis=1), axis=0)
     meta = segments.drop_duplicates("interview_id")[
-        ["interview_id", "participant", "session", "condition"]
+        ["interview_id", "participant", "order", "condition"]
     ]
     return meta.merge(props, left_on="interview_id", right_index=True, how="left").fillna(0.0)
 
@@ -94,7 +94,10 @@ def theme_proportions(segments: pd.DataFrame, labels: np.ndarray, n_clusters: in
 def paired_theme_tests(
     props: pd.DataFrame, factor: str, a: Any, b: Any, n_clusters: int
 ) -> pd.DataFrame:
-    """Within-participant a - b difference in theme share (Wilcoxon, BH-FDR over themes)."""
+    """Within-participant a - b difference in theme share (Wilcoxon, BH-FDR over themes).
+
+    factor: "condition" or "order".
+    """
     wide = props.pivot_table(index="participant", columns=factor, values=list(range(n_clusters)))
     rows = []
     for k in range(n_clusters):

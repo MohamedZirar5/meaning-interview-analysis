@@ -64,8 +64,9 @@ WH_QUESTION_RE = re.compile(
 _WH = {"how", "what", "why", "where", "which", "who"}
 
 _ANSWER_PREFIX = r"^\W*(?:(?:uh|um+|hmm+|mm+|well|so|oh)\W+)*"
+# Linear-time form (no nested optional \W* around the repeated group): see Sonar ReDoS rule.
 BACKCHANNEL_RE = re.compile(
-    r"^(?:\W*(?:uh|um+|hmm+|hm|mm+|mhm|mm-hmm|ah|oh|okay|ok|yeah|i see|right)\W*)+$", re.IGNORECASE
+    r"^\W*(?:(?:uh|um+|hmm+|hm|mm+|mhm|ah|oh|okay|ok|yeah|i see|right)\b\W*)+$", re.IGNORECASE
 )
 NO_RE = re.compile(
     _ANSWER_PREFIX

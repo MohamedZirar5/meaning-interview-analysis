@@ -54,10 +54,10 @@ def paired_condition_tests(
 def crossover_decomposition(df: pd.DataFrame, feature: str, cond_a: str) -> dict[str, Any] | None:
     """Decompose one interview-level feature.
 
-    `df` needs the columns participant, session (1/2), condition and the feature.
+    `df` needs the columns participant, order (session 1/2), condition and the feature.
     """
-    first = df[df["session"] == 1].set_index("participant")["condition"].rename("first")
-    w = df.pivot_table(index="participant", columns="session", values=feature).join(first).dropna()
+    first = df[df["order"] == 1].set_index("participant")["condition"].rename("first")
+    w = df.pivot_table(index="participant", columns="order", values=feature).join(first).dropna()
     a_first, b_first = w[w["first"] == cond_a], w[w["first"] != cond_a]
     if len(a_first) < 4 or len(b_first) < 4:
         return None

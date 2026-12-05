@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Any
 
 import numpy as np
 
-from ..preprocessing.qa_latency import build_turns
 from .linguistic import sentences
 
 
@@ -30,13 +28,14 @@ def mattr(tokens: list[str], window: int = 50) -> float:
 
 
 def interview_text_features(
-    interview: dict[str, Any],
+    text: str,
     lexicons: dict[str, re.Pattern],
     comparatives: dict[str, re.Pattern] | None = None,
 ) -> dict[str, float]:
-    """Features of the participant's speech in one interview (densities per 100 words)."""
-    turns = build_turns(interview["exp_segs"], interview["part_segs"])
-    text = " ".join(t["text"] for t in turns if t["role"] == "part")
+    """Features of the participant's speech in one interview (densities per 100 words).
+
+    `text`: everything the participant said, e.g. the joined participant turns of clean_turns.
+    """
     tokens = re.findall(r"[a-z']+", text.lower())
     n = max(len(tokens), 1)
     feats = {

@@ -51,7 +51,12 @@ def default_models(random_state: int = 42) -> dict[str, Callable[[], Any]]:
         "Linear SVM": lambda: Pipeline(
             [
                 ("sc", StandardScaler(with_mean=False)),
-                ("m", LinearSVC(C=0.05, fit_intercept=False, max_iter=20000)),
+                (
+                    "m",
+                    LinearSVC(
+                        C=0.05, fit_intercept=False, max_iter=20000, random_state=random_state
+                    ),
+                ),
             ]
         ),
         "Random forest": lambda: RandomForestClassifier(
