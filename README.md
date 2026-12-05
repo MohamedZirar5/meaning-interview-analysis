@@ -2,6 +2,30 @@
 
 ML4Science project (CS-433, EPFL), project 2. Team: Mohamed, Ema, Christophe.
 
+## Quick start
+
+To run the LLM coding on one interview, from the repo folder:
+
+```bash
+# 1. Python environment
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[llm]"
+
+# 2. Ollama (https://ollama.com) runs the model locally, nothing leaves the machine
+ollama serve                     # not needed if the Ollama app is open
+ollama pull qwen2.5:7b           # 7b to try things out, 14b (configs/llm.yaml) for real runs
+
+# 3. The transcripts go in data/raw/sync_async/ (local only, see Data below),
+#    or pass --data-dir to prepare
+python -m interview_analysis.llm_coding prepare   --study sync_async
+python -m interview_analysis.llm_coding summarize --study sync_async --interview VM05-1-Sync --model qwen2.5:7b
+python -m interview_analysis.llm_coding score     --study sync_async --interview VM05-1-Sync --model qwen2.5:7b
+python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
+```
+
+The last command writes `outputs/sync_async/review/VM05-1-Sync.html`, open it in a browser to read the answers with their codes. Leave out `--interview` to run on every interview. `score` prints the time per answer and how long is left, and every stage can be stopped and started again. If Ollama complains about `think`, set `think: null` in `configs/llm.yaml`.
+
 ## Goal
 
 This repo is a toolkit to analyse interviews from within-subject studies. In this kind of study every participant goes through each condition and is interviewed after each session, with the same interview grid. We want to find out whether people describe their experience differently from one condition to the other, and if so how.
@@ -85,7 +109,7 @@ pip install -e .
 nbstripout --install             # strips notebook outputs on commit, please do it
 ```
 
-For the LLM part you also need Ollama running locally, with the model from `configs/llm.yaml` pulled (`ollama pull qwen2.5:14b`). The 7b model is faster to try things out (`--model qwen2.5:7b`). The validation notebook also needs `openpyxl`.
+For the LLM part you also need Ollama, see Quick start above.
 
 ## Data
 
