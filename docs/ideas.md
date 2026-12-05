@@ -1,6 +1,22 @@
 # Ideas
 
-Short summary of our brainstorms. The status of each idea is tracked in the README table.
+Short summary of our brainstorms. The table below is what we tried before moving to the LLM coding, the status of the LLM work is in the README.
+
+## What we tried
+
+Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`, reviewed)
+
+| Idea | Who | Where (planned) | Status |
+|---|---|---|---|
+| Speaker role correction (SPEAKER_00 is the participant in only 41/78 interviews) | Christophe | `preprocessing/turns.py` | done |
+| Lexicon / density / embeddings to separate conditions | Christophe | `features/`, `analysis/predictive.py` | explored, no separation |
+| Topic clustering (K-Means, 6 themes) | Christophe | `analysis/topics.py` | explored, order effect |
+| Remove each participant's baseline (sentiment, then TF-IDF) | Mohamed | `notebooks/01_mohamed_within-participant.ipynb`, `notebooks/02_mohamed_within-participant-tfidf.ipynb` | explored: no condition effect, order effect on words |
+| Mixed model (condition + order + participant) | Mohamed | `analysis/mixed_models.py` | explored |
+| Compare answers question by question | Mohamed | `analysis/per_question.py` | explored |
+| Sentiment with a model trained on transcribed speech (CMU-MOSEI) | Mohamed | `notebooks/03_mohamed_speech-sentiment.ipynb` | explored: better on speech, still no condition effect |
+| LASSO / Random Forest, linguistic features (tenses, think vs see, metaphors) | Christophe | `analysis/predictive.py`, `features/linguistic.py` | idea, on hold |
+| Vocal / audio features | ? | | later, if we have time |
 
 ## Where we are (first exploration)
 

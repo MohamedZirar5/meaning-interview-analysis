@@ -1,61 +1,74 @@
-# interview-analysis-ml
+# Detach from words to meaning: Interview Analysis
 
 ML4Science project (CS-433, EPFL), project 2. Team: Mohamed, Ema, Christophe.
 
 ## Goal
 
-This repo is a toolkit to analyse interviews from within-subject studies. In this kind of study every participant goes through each condition and is interviewed after each session, with the same interview grid. We want to find out, with ML and NLP methods, whether people describe their experience differently from one condition to the other, and if so how.
+This repo is a toolkit to analyse interviews from within-subject studies. In this kind of study every participant goes through each condition and is interviewed after each session, with the same interview grid. We want to find out whether people describe their experience differently from one condition to the other, and if so how.
 
-The idea is to have one pipeline that any study can plug into: load the transcripts, fix and clean the speaker turns, extract features (sentiment, words, embeddings, linguistic markers, LLM-coded experiences), then compare conditions while taking the participant and the session order into account. Nothing about a specific study is hardcoded, it all lives in a study config. The Sync/Async study is the first one we use, but it shouldn't be the last.
+Our main approach is now a context-aware LLM coding of the answers. A local LLM reads each answer together with its question, the previous exchanges and a short summary of the interview, and scores it on a few experiences defined in a coding protocol (floating, presence, calm...). Each score comes with a quote from the answer and a status (lived, hypothetical, denied, absent). Before using the scores, we check them against two humans coding the same answers blind. Then we compare the conditions within each participant, taking the session order into account.
 
-Concretely we want to end up with:
+Nothing about a specific study is hardcoded, it all lives in a study config. The Sync/Async study is the first one we use, but it shouldn't be the last.
 
-- a reusable preprocessing step (speaker roles, cleaning, question/answer pairs)
-- a set of features that can be computed on any study
-- analyses that compare conditions within each participant instead of mixing everyone together
-- a context-aware LLM coding of the answers, checked against human coding
-- results that can be added to the existing knowledge graph
+## Why the LLM approach
 
-## Where we are
+Our first tries didn't separate the two conditions on the Sync/Async data: lexicon, word density, embeddings, sentiment (also with a model trained on speech), TF-IDF after removing each participant's baseline. The only clear signal was an order effect: what people talk about changes between their 1st and 2nd session.
 
-On the Sync/Async data, the existing pipeline (word/phrase analysis + knowledge graph) and our first tries don't separate the two conditions. The clear signal so far is an order effect: what people talk about changes between their 1st and 2nd session. Our current guess is that differences between people are much bigger than differences between conditions, and that phrases lose a lot of meaning out of context. The ideas below mostly try to work around those two problems. Details in [docs/ideas.md](docs/ideas.md).
+We think there are two reasons. First, people differ from each other much more than from one condition to the other. Second, a word or a sentence loses most of its meaning out of context. In an interview, "yes, a bit" only means something with the question before it, and "it" often refers to something said three turns earlier. Counting words or embedding sentences can't see that, a model that reads the exchange can. And with a coding protocol, every rule is written down and can be checked by a human, which is not the case with clusters or embeddings.
 
-## Status of the ideas
+The earlier work is not thrown away: the preprocessing (speaker roles, cleaning, question/answer pairs) is what the LLM pipeline runs on, and the within-participant analyses will be used on the LLM scores. Everything we tried, with the results, is in [docs/ideas.md](docs/ideas.md).
+
+## The LLM pipeline
+
+Everything runs locally with [Ollama](https://ollama.com), the interviews never leave our machines. The settings (model, temperature, context, scale) are in `configs/llm.yaml`, the coding protocol in the study config.
+
+```bash
+python -m interview_analysis.llm_coding prepare   --study sync_async  # question/answer pairs
+python -m interview_analysis.llm_coding summarize --study sync_async  # one neutral summary per interview
+python -m interview_analysis.llm_coding score     --study sync_async  # scores, quotes and status for every answer
+python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
+python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
+```
+
+`prepare` pairs each participant answer with everything the interviewer said before it. Short fillers ("yeah", "mm-hmm") are kept as context but not scored.
+
+`score` makes one call per answer. The model gets the coding protocol, the interview summary, the 2 previous exchanges, the question and the answer, with the condition names removed. It has to answer in a fixed JSON format: for each dimension a quote, a short rationale, a status and a score from 0 to 4. We then check that the quote really is in the answer and that status and score fit together (absent or denied means 0). Each result is saved with the model, the prompt version, the seed and the temperature, so a run can always be traced back. Changing the codebook changes the prompt version, and the answers get scored again.
+
+`review` writes an HTML page for one interview, with the codes of every prompt version side by side and an option to show only the answers where they differ. This is what we use to tune the prompt. It contains interview text, so it stays local.
+
+`codebook` prints the coding protocol. The humans get the exact same text as the model.
+
+Outputs go to `outputs/<study>/` (gitignored). Every stage skips what is already done, so you can stop it and start again.
+
+The prompt is tuned on a few pilot interviews, then frozen. After that two of us code a sample of answers by hand, blind, from the other interviews, and we only keep the dimensions where the model agrees with us about as well as we agree with each other ([notebooks/04_mohamed_llm-validation.ipynb](notebooks/04_mohamed_llm-validation.ipynb)).
+
+## Status
 
 Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`, reviewed)
 
-| Idea | Who | Where (planned) | Status |
+| Step | Who | Where (planned) | Status |
 |---|---|---|---|
-| Speaker role correction (SPEAKER_00 is the participant in only 41/78 interviews) | Christophe | `preprocessing/speakers.py` | explored |
-| Lexicon / density / embeddings to separate conditions | Christophe | `features/`, `analysis/predictive.py` | explored, no separation |
-| Topic clustering (K-Means, 6 themes) → order effect | Christophe | `analysis/topics.py` | explored |
-| LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | idea |
-| Linguistic features: latency, think vs see, tenses, metaphors, active/passive | Christophe | `features/linguistic.py` | idea |
-| 1. Remove each participant's baseline (sentiment, then words used) | Mohamed | `notebooks/01_mohamed_within-participant.ipynb` (sentiment), `notebooks/02_mohamed_within-participant-tfidf.ipynb` (TF-IDF) → `features/baseline.py` | explored: sentiment no effect; words order yes / condition no |
-| 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | explored |
-| 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | explored |
-| 4. Sentiment with a model fine-tuned on transcribed speech (CMU-MOSEI) | Mohamed | `notebooks/03_mohamed_speech-sentiment.ipynb` | explored: better on speech, still no condition effect |
-| Different embedding model (trained on transcribed speech) | Mohamed | `features/embeddings.py` | idea |
-| Context-aware LLM coding (local model, coding protocol, 0-4 scores + quotes) | Ema | `llm_coding/` | in progress |
-| Human validation of the LLM scores | Ema + everyone | `llm_coding/validation.py` | idea |
+| Question/answer pairs | Mohamed | `preprocessing/qa_pairs.py` | done |
+| Pipeline: summaries, scoring, quote and consistency checks | Ema | `llm_coding/` | in progress |
+| Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | in progress (draft) |
+| Prompt tuning on pilot interviews | everyone | `llm_coding review` | idea, waits for the dimensions |
+| Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
+| Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
-| Vocal / audio features | ? | — | later, if we have time |
 
-Please update this table in your PRs. More details on each idea in [docs/ideas.md](docs/ideas.md).
+Please update this table in your PRs.
 
 ## Repo layout
-
-Roughly (this will move as we go):
 
 ```
 configs/        study configs (one yaml per study) + LLM settings
 docs/           ideas, data notes, literature, meeting notes
 notebooks/      explorations (one person, one idea per notebook)
 src/interview_analysis/
-    preprocessing/   speakers, cleaning, question/answer pairs
+    preprocessing/   speaker turns, roles, cleaning, question/answer pairs
+    llm_coding/      summaries, scoring, review page, codebook
     features/        embeddings, linguistic features, participant baseline
-    analysis/        topics, mixed models, per-question, predictive, checks
-    llm_coding/      summaries, LLM scoring, human validation
+    analysis/        mixed models, per-question, topics, predictive
     knowledge_graph/ enrichment of the existing KG
 tests/
 data/           NOT in git (see below)
@@ -72,20 +85,20 @@ pip install -e .
 nbstripout --install             # strips notebook outputs on commit, please do it
 ```
 
-For the LLM part you also need [Ollama](https://ollama.com) running locally with the model from `configs/llm.yaml`.
+For the LLM part you also need Ollama running locally, with the model from `configs/llm.yaml` pulled (`ollama pull qwen2.5:14b`). The 7b model is faster to try things out (`--model qwen2.5:7b`). The validation notebook also needs `openpyxl`.
 
 ## Data
 
-**The interviews are sensitive. They never go on GitHub.** `data/` and `outputs/` are gitignored, and so are csv / audio files in general. Ask the team for access and put the files locally under `data/raw/<study_name>/`. Also: no cloud LLM APIs on the transcripts, local models only.
+**The interviews are sensitive. They never go on GitHub.** `data/` and `outputs/` are gitignored, and so are csv / audio files in general. Ask the team for access and put the files locally under `data/raw/<study_name>/`. No cloud LLM APIs on the transcripts, local models only.
 
 More in [docs/data.md](docs/data.md).
 
 ## Adding a new study
 
 1. Copy `configs/studies/_template.yaml` to `configs/studies/<my_study>.yaml`.
-2. Fill in the conditions, the column mapping (your column names → ours), the speaker labels, the filler words and, if you want the LLM coding, the coding dimensions.
+2. Fill in the conditions, the column mapping (your column names to ours), the speaker labels, the filler words, the words to hide from the LLM and the coding dimensions.
 3. Put the transcripts in `data/raw/<my_study>/` (local only).
-4. Load it by name from the code / notebooks (the config loader isn't written yet).
+4. Run the pipeline with `--study <my_study>`.
 
 If you find yourself writing `"sync"` or a column name directly in `src/`, it probably belongs in the config instead.
 
