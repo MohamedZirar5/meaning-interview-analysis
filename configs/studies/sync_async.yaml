@@ -50,6 +50,52 @@ speakers:
 # (quoted on purpose: unquoted, YAML reads yes / no / on / off as booleans)
 fillers: ["yeah", "yes", "okay", "ok", "mm-hmm", "mhm", "mm", "hmm", "uh", "um", "right"]
 
+# ---------------------------------------------------------------------------
+# Q/A latency, question types and interview features (Christophe, notebooks 04 / 05).
+# ---------------------------------------------------------------------------
+
+# Question topics used to split analyses (regex, case-insensitive). First match wins.
+topics:
+  motion: '\b(float\w*|platform|bed|up and down|sync\w*|delay\w*|match\w*|mov(?:e|ed|es|ing|ement)\w*|sink\w*)\b'
+  self_body: '\b(body|bodies|yourself|disconnect\w*|separat\w*|detach\w*|outside|out of|location|located|self)\b'
+  visual: '\b(see|saw|view\w*|perspective|image|visual\w*|lake|lotus|rocks?|scene)\b'
+
+# Mentions of meditation phases in the interviewer's speech (optional).
+phase_pattern: '\b(?:phase|stage|part)\s*(one|two|three|1|2|3)\b|\b(first|second|third)\s+(?:phase|stage|part)\b'
+
+# Phenomenological lexicons, counted per 100 participant words.
+lexicons:
+  obe_detachment: '\b(outside (?:of )?(?:my|the) body|out of (?:my|the) body|from above|looking down|separat\w*|detach\w*|disconnect\w*|two bodies|second body|another body)\b'
+  floating: '\b(float\w*|weightless\w*|light(?:er|ness)?|levitat\w*|flying|hover\w*|drift\w*|sink\w*|lift\w*)\b'
+  synchrony: '\b(sync\w*|synchron\w*|match\w*|same time|delay\w*|lag\w*|in time|coordinat\w*|mismatch\w*|aligned)\b'
+  ownership: '\b(my body|my own|it was me|that was me|belong\w*|not me|someone else)\b'
+  body: '\b(body|bodies|head|chest|heart|breath\w*|arms?|legs?|hands?|feet|weight|heavy|heavier)\b'
+  visual: '\b(see|saw|seeing|seen|look\w*|view\w*|image|lake|lotus|water|rocks?|colou?rs?|scene)\b'
+  affect_pos: '\b(calm\w*|relax\w*|peace\w*|pleasant|nice|enjoy\w*|comfortable|happy|beautiful|free)\b'
+  affect_neg: '\b(uncomfortable|discomfort|weird|strange|scar\w*|fear\w*|anxi\w*|dizz\w*|nause\w*|unpleasant|stress\w*)\b'
+  first_person: '\b(i|me|my|mine|myself)\b'
+  negation: '\b(no|not|never|none|nothing|nobody|cannot)\b|n''t\b'
+  hedging: '\b(maybe|perhaps|probably|kind of|sort of|a bit|a little|slightly|i guess|seem\w*|as if)\b'
+
+# Comparative language: sentences referring to the other session.
+comparatives:
+  session_reference: '\b(last time|first time|the first one|first session|previous|other session|other one|this time|second time|again|compared|than)\b'
+  more: '\b(more|stronger|better|deeper|easier|clearer|bigger|higher|longer|intense|increased)\b'
+  less: '\b(less|weaker|worse|harder|not as|lower|shorter|fewer|smaller|decreas\w*|reduced)\b'
+  same: '\b(same|similar|similarly|no difference|didn''t change|like before|as before)\b'
+
+# Experiential themes (analysis/topics.py). The fillers above are ignored when labelling.
+themes:
+  n_clusters: 6
+  min_words: 6                       # participant segments shorter than this are ignored
+  embedding_model: all-MiniLM-L6-v2  # must be cached locally (no download on the transcripts)
+
+# Response latency (features/qa_features.py)
+analysis:
+  rt_min: 0.05      # s; shorter latencies are treated as snapped timestamps
+  rt_max: 15.0
+  glitch_min: -3.0  # s; more negative = diarization glitch
+
 # Blinding: these words are replaced by "[...]" in everything the LLM sees.
 # Order cues ("last time", "first condition") stay: report it as a limitation.
 blind:

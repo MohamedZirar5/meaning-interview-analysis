@@ -21,7 +21,6 @@ dependencies = [
     "scikit-learn>=1.4",
     "statsmodels>=0.14",
     "pyyaml>=6.0",
-    "sentence-transformers>=2.7",
     "spacy>=3.7",
     "networkx>=3.2",
     "matplotlib>=3.8",
@@ -30,6 +29,8 @@ dependencies = [
 
 [project.optional-dependencies]
 llm = ["ollama>=0.4", "pydantic>=2.6"]
+# experiential themes (analysis/topics.py, notebook 05)
+themes = ["sentence-transformers>=2.7"]
 dev = ["pytest", "ruff", "nbstripout", "jupyter"]
 
 [tool.setuptools.packages.find]
