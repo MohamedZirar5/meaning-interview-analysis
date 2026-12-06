@@ -26,11 +26,9 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 
 | Idea | Who | Where (planned) | Status |
 |---|---|---|---|
-| Speaker role correction (SPEAKER_00 is the participant in only 41/78 interviews) | Christophe | `preprocessing/speakers.py` | explored |
-| Lexicon / density / embeddings to separate conditions | Christophe | `features/`, `analysis/predictive.py` | explored, no separation |
-| Topic clustering (K-Means, 6 themes) → order effect | Christophe | `analysis/topics.py` | explored |
-| LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | idea |
-| Linguistic features: latency, think vs see, tenses, metaphors, active/passive | Christophe | `features/linguistic.py` | idea |
+| Speaker role correction (SPEAKER_00 is the participant in only 41/78 interviews) | Christophe | `preprocessing/speakers.py` | done (in review) |
+| Linguistic features: latency, question/answer types | Christophe | `features/linguistic.py`, `preprocessing/turns.py` | explored: confirmation questions get faster answers (both studies), no condition effect |
+| LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | explored: order-corrected decoding at chance, positive control (session order) 84% |
 | 1. Remove each participant's baseline (sentiment, then words used) | Mohamed | `notebooks/01_mohamed_within-participant.ipynb` (sentiment), `notebooks/02_mohamed_within-participant-tfidf.ipynb` (TF-IDF) → `features/baseline.py` | explored: sentiment no effect; words order yes / condition no |
 | 2. Mixed model (condition + order + participant) instead of clustering | Mohamed | `analysis/mixed_models.py` | explored |
 | 3. Compare answers question by question | Mohamed | `preprocessing/qa_pairs.py`, `analysis/per_question.py` | explored |
