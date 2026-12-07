@@ -8,9 +8,12 @@ enough different participants talk about it: one person's quirk is not a topic.
 
 from __future__ import annotations
 
+from collections import Counter
+
 import numpy as np
 
-SWEEP = [0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.9]
+SWEEP = [0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9]
+THEME_SWEEP = [0.85, 0.9, 0.95, 1.0, 1.05, 1.1]
 
 
 def ollama_embedder(model, prefix="", host=None):
@@ -52,12 +55,17 @@ def embed_units(units, embed, cache_path):
     return x / np.linalg.norm(x, axis=1, keepdims=True)
 
 
-def make_clusters(x, units, threshold, min_participants, min_units):
-    """Cluster and describe each cluster. Candidates first, then by size."""
+def cut(x, threshold):
+    """Cluster label of each unit, for one cut of the tree."""
     from sklearn.cluster import AgglomerativeClustering
 
-    labels = AgglomerativeClustering(n_clusters=None, distance_threshold=threshold,
-                                     metric="cosine", linkage="average").fit_predict(x)
+    return AgglomerativeClustering(n_clusters=None, distance_threshold=threshold,
+                                   metric="cosine", linkage="average").fit_predict(x)
+
+
+def make_clusters(x, units, threshold, min_participants, min_units):
+    """Cluster and describe each cluster. Candidates first, then by size."""
+    labels = cut(x, threshold)
     clusters = []
     for label in set(labels):
         idx = np.where(labels == label)[0]
@@ -90,4 +98,54 @@ def sweep(x, units, min_participants, min_units, thresholds=SWEEP):
         singletons = sum(c["n_units"] == 1 for c in clusters)
         lines.append(f"{t:>9}  {len(clusters):>8}  {len(cand):>10}  {covered:>18.0f}%"
                      f"  {largest:>7}  {singletons:>10}")
+    return "\n".join(lines)
+
+
+def make_themes(x, units, topics, threshold):
+    """Group the topics into themes by cutting the same tree higher.
+
+    topics: dicts with topic_id and unit_ids. With average linkage the tree has no
+    inversions, so a higher cut only joins whole clusters: every topic falls inside one
+    theme. A topic whose units are split anyway (or are gone) is reported, not hidden.
+    Returns (themes, problems).
+    """
+    labels = cut(x, threshold)
+    pos = {u["unit_id"]: i for i, u in enumerate(units)}
+    groups, problems = {}, {"missing": [], "split": []}
+    for t in topics:
+        idx = [pos[u] for u in t["unit_ids"] if u in pos]
+        if not idx:
+            problems["missing"].append(t["topic_id"])
+            continue
+        counts = Counter(int(labels[i]) for i in idx)
+        if len(counts) > 1:
+            problems["split"].append(t["topic_id"])
+        groups.setdefault(counts.most_common(1)[0][0], []).append((t["topic_id"], idx))
+
+    themes = []
+    for members in groups.values():
+        idx = [i for _, ids in members for i in ids]
+        themes.append({
+            "topic_ids": [tid for tid, _ in members],
+            "n_units": len(idx),
+            "n_participants": len({units[i]["participant"] for i in idx}),
+            "n_interviews": len({units[i]["interview_id"] for i in idx}),
+        })
+    themes.sort(key=lambda th: (-th["n_units"], th["topic_ids"]))
+    for i, th in enumerate(themes, 1):
+        th["theme_id"] = f"T{i:02d}"
+    return themes, problems
+
+
+def theme_sweep(x, units, topics, thresholds=THEME_SWEEP):
+    """Counts for several theme cuts, to help choose one. No text."""
+    total = sum(len(t["unit_ids"]) for t in topics)
+    lines = [f"{len(topics)} topics, {total} units in topics",
+             "threshold  themes  one_topic_themes  most_topics  largest_units  split_topics"]
+    for t in thresholds:
+        themes, problems = make_themes(x, units, topics, t)
+        largest = max(th["n_units"] for th in themes)
+        lines.append(f"{t:>9}  {len(themes):>6}  {sum(len(th['topic_ids']) == 1 for th in themes):>16}"
+                     f"  {max(len(th['topic_ids']) for th in themes):>11}"
+                     f"  {largest:>6} ({100 * largest / total:.0f}%)  {len(problems['split']):>12}")
     return "\n".join(lines)

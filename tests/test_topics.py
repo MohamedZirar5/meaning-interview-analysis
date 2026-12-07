@@ -201,8 +201,11 @@ def test_validation_sheet_and_score(tmp_path):
     rows = read_jsonl(path)
     sample = validate.sample_answers(rows, PAIRS, n=5)
     assert len(sample) == 2  # only 2 answers were processed
+    assert validate.sample_answers(rows, PAIRS, n=5, exclude_interviews=["VM99-1-sync"]) == []
+    codes = validate.item_codes(sample)
+    assert sorted(codes.values()) == ["A01", "A02"]
     for coder, verdicts in [("a", ["yes", "no", "yes", "yes"]), ("b", ["yes", "yes", "yes", "yes"])]:
-        validate.write_sheet(tmp_path / f"sheet_{coder}.csv", sample, PAIRS)
+        validate.write_sheet(tmp_path / f"sheet_{coder}.csv", sample, PAIRS, STUDY, codes)
         with open(tmp_path / f"sheet_{coder}.csv", encoding="utf-8") as f:
             lines = list(csv.DictReader(f))
         units = [r for r in lines if r["row"] == "unit"]
@@ -222,6 +225,50 @@ def test_validation_sheet_and_score(tmp_path):
     assert "a vs b, correct: 3/4 same" in report
     assert "It was calm" not in report  # counts only
     assert validate.kappa(["yes", "no"], ["yes", "no"]) == 1.0
+    assert validate.kappa(["yes", "yes"], ["yes", "yes"]) == 1.0
+
+
+def test_validation_sheet_is_blind(tmp_path):
+    from interview_analysis.topics import validate
+
+    path = tmp_path / "u.jsonl"
+    run(FakeChat(), path)
+    sample = validate.sample_answers(read_jsonl(path), PAIRS, n=5)
+    codes = validate.item_codes(sample)
+    validate.write_sheet(tmp_path / "sheet.csv", sample, PAIRS, STUDY, codes)
+    validate.write_key(tmp_path / "key.csv", codes)
+    sheet = (tmp_path / "sheet.csv").read_text(encoding="utf-8").lower()
+    assert "sync" not in sheet and "vm99" not in sheet  # no answer_id, condition redacted
+    assert "how was the [...] phase" in sheet
+    key = (tmp_path / "key.csv").read_text(encoding="utf-8")
+    assert "VM99-1-sync#000" in key
+
+
+def test_prompt_version_covers_schema_and_short_question(monkeypatch):
+    before = extract.prompt_version(STUDY, LLM)
+    monkeypatch.setattr(extract, "SHORT_QUESTION", extract.SHORT_QUESTION + 1)
+    assert extract.prompt_version(STUDY, LLM) != before
+    monkeypatch.undo()
+    monkeypatch.setattr(extract, "ollama_schema", lambda model: {"changed": True})
+    assert extract.prompt_version(STUDY, LLM) != before
+
+
+def test_compare_without_seconds():
+    rows = [{"answer_id": "a", "error": None, "prompt_version": "x" * 10, "units": [],
+             "seconds": None}]
+    assert "nan" in extract.compare(rows, {"a": 40})
+
+
+def test_to_dimensions():
+    from interview_analysis.topics import name
+
+    base = {"definition": "d", "include_if": ["i"], "exclude_if": ["e"]}
+    topics = [{"topic_id": "t01", "name": "Feeling light!", "keep": True, "merge_into": None, **base},
+              {"topic_id": "t02", "name": "Other", "keep": False, "merge_into": None, **base},
+              {"topic_id": "t03", "name": "Same", "keep": True, "merge_into": "t01", **base}]
+    dims, skipped = name.to_dimensions(topics)
+    assert [d["name"] for d in dims] == ["feeling_light"] and skipped == ["t02", "t03"]
+    assert dims[0]["includes"] == ["i"] and dims[0]["excludes"] == ["e"]
 
 
 # ---------------------------------------------------------------- naming (2c)
@@ -264,3 +311,180 @@ def test_name_clusters(tmp_path):
     assert prompt.startswith("UNITS") and '"q' in prompt  # quotes go to the model
     page = review.topics_page("t", topics, by_id)
     assert "Feeling light" in page and "q" in page
+
+
+# ---------------------------------------------------------------- themes (higher level)
+
+
+def theme_data():
+    # 3 topics on a circle: A at 0-5 degrees, B at 20-25, C at 90-95
+    angles = {"A": [0, 5], "B": [20, 25], "C": [90, 95]}
+    units, x, topics = [], [], []
+    for k, (name_, degs) in enumerate(angles.items()):
+        ids = []
+        for j, d in enumerate(degs):
+            uid = f"{name_}{j}"
+            units.append({"unit_id": uid, "participant": f"P{j}{name_}", "interview_id": f"I{j}",
+                          "label": f"label {uid}", "quote": f"quote {uid}"})
+            x.append([np.cos(np.radians(d)), np.sin(np.radians(d))])
+            ids.append(uid)
+        topics.append({"topic_id": f"t{k + 1:02d}", "cluster_id": f"c00{k}", "unit_ids": ids,
+                       "name": f"Topic {name_}", "definition": f"About {name_}.",
+                       "n_units": 2, "n_participants": 2, "example_unit_ids": ids})
+    return units, np.array(x), topics
+
+
+def test_themes_cut_the_same_tree_higher():
+    units, x, topics = theme_data()
+    low, _ = cluster.make_themes(x, units, topics, 0.01)
+    assert [th["topic_ids"] for th in low] == [["t01"], ["t02"], ["t03"]]
+    themes, problems = cluster.make_themes(x, units, topics, 0.2)
+    assert [th["topic_ids"] for th in themes] == [["t01", "t02"], ["t03"]]  # A+B, C alone
+    assert themes[0]["theme_id"] == "T01" and themes[0]["n_units"] == 4
+    assert themes[0]["n_participants"] == 4 and problems == {"missing": [], "split": []}
+    gone = [{**topics[0], "unit_ids": ["nope"]}] + topics[1:]
+    assert cluster.make_themes(x, units, gone, 0.2)[1]["missing"] == ["t01"]
+    assert "split_topics" in cluster.theme_sweep(x, units, topics, [0.01, 0.2])
+
+
+class ThemeChat(FakeChat):
+    def __call__(self, messages, *, format=None, options=None):
+        self.calls.append({"messages": messages, "format": format, "options": options})
+        out = {"notes": "n", "name": "A and B", "definition": "Both.", "coherent": True}
+        return ChatResult(json.dumps(out), 200, 40, 0.1)
+
+
+def test_name_themes():
+    from interview_analysis.topics import name
+
+    units, x, topics = theme_data()
+    themes, _ = cluster.make_themes(x, units, topics, 0.2)
+    by_id = {t["topic_id"]: t for t in topics}
+    chat = ThemeChat()
+    named = name.name_themes(themes, by_id, chat, LLM, log=lambda _: None)
+    assert len(chat.calls) == 1  # the one-topic theme needs no model call
+    prompt = chat.calls[0]["messages"][1]["content"]
+    assert "Topic A: About A." in prompt and "quote" not in prompt  # names only, no quotes
+    assert named[0]["name"] == "A and B" and named[1]["name"] == "Topic C"
+    assert named[0]["keep"] is True
+    rows = name.themes_table(named, by_id)
+    assert [(r["theme_id"], r["topic_id"]) for r in rows] == [
+        ("T01", "t01"), ("T01", "t02"), ("T02", "t03")]
+    page = review.themes_page("t", named, by_id, {u["unit_id"]: u for u in units})
+    assert "A and B" in page and "quote A0" in page
+
+
+# ---------------------------------------------------------------- topic checks
+
+
+def check_data(n_people=8, per_topic=3):
+    """Three clear groups of units (A, B, C), every participant talks about each one."""
+    from interview_analysis.topics import check_topics
+
+    rng = np.random.default_rng(0)
+    base = np.eye(3)
+    units, vectors, topics = [], [], []
+    for k, letter in enumerate("ABC"):
+        ids = []
+        for p in range(n_people):
+            for j in range(per_topic):
+                uid = f"VM{p:02d}-1-sync#{k}{j:02d}/00"
+                units.append({"unit_id": uid, "participant": f"VM{p:02d}",
+                              "interview_id": f"VM{p:02d}-1-sync",
+                              "label": f"{letter} label", "description": f"{letter} sync desc",
+                              "quote": f"{letter} quote"})
+                vectors.append(base[k] + 0.05 * rng.normal(size=3))
+                ids.append(uid)
+        topics.append({"topic_id": f"t0{k + 1}", "cluster_id": f"c00{k}", "name": f"Topic {letter}",
+                       "definition": f"About {letter}.", "coherent": k != 2,
+                       "n_participants": n_people, "keep": True, "merge_into": None})
+        topics[-1]["_ids"] = ids
+    x = np.array(vectors)
+    x = x / np.linalg.norm(x, axis=1, keepdims=True)
+    clusters = [{"cluster_id": t["cluster_id"], "unit_ids": t.pop("_ids")} for t in topics]
+    return check_topics, units, x, check_topics.load_topics(topics, clusters), clusters, topics
+
+
+def test_load_topics_applies_drop_and_merge():
+    check_topics, units, x, _, clusters, topics = check_data()
+    edited = [{**topics[0], "merge_into": "t02"}, topics[1], {**topics[2], "keep": False}]
+    kept = check_topics.load_topics(edited, clusters)
+    assert [t["topic_id"] for t in kept] == ["t02"] and len(kept[0]["unit_ids"]) == 48
+    with pytest.raises(ValueError):
+        check_topics.load_topics([{**topics[0], "merge_into": "t03"}, topics[1],
+                                  {**topics[2], "keep": False}], clusters)
+
+
+def test_stability_clear_topics_are_stable():
+    check_topics, units, x, topics, _, _ = check_data()
+    members = check_topics.members(topics, units)
+    scores = check_topics.subsample_stability(x, units, members, 0.3, repeats=5)
+    assert all(s > 0.99 for s in scores.values())
+    halves = check_topics.split_half(x, units, 0.3, 3, 3, repeats=3)
+    assert all(own == 1 and other == 1 and n == 3 for own, other, n in halves)
+    report = check_topics.stability_report(scores, topics, halves, 1.0)
+    assert "dissolve (< 0.5): 0" in report and "other half fits them: 100%" in report
+    # a "topic" made of random units of all three groups does not survive
+    mixed = {"tx": np.array([0, 30, 60, 1, 31, 61])}
+    assert check_topics.subsample_stability(x, units, mixed, 0.3, repeats=5)["tx"] < 0.5
+
+
+def test_intruder_sheet_and_score(tmp_path):
+    check_topics, units, x, topics, _, _ = check_data()
+    members = check_topics.members(topics, units)
+    items = check_topics.intruder_items(topics, members, x, n_topics=3)
+    assert [i["item"] for i in items] == ["T01", "T02", "T03"]
+    for item in items:
+        mine = set(members[item["topic_id"]].tolist())
+        assert len(item["positions"]) == 5 and len(set(item["positions"])) == 5
+        inside = [p in mine for p in item["positions"]]
+        assert inside.count(False) == 1 and not inside[item["intruder_unit"] - 1]
+        assert item["intruder_topic"] != item["topic_id"]
+
+    sheet, key = tmp_path / "topics_a.csv", tmp_path / "topics_key.csv"
+    check_topics.write_intruder_sheet(sheet, items, topics, units, STUDY)
+    check_topics.write_intruder_key(key, items)
+    text = sheet.read_text(encoding="utf-8")
+    assert "t01" not in text and "VM0" not in text  # no topic or answer ids
+    assert " sync " not in text  # redacted
+    assert "intruder_unit" not in text
+
+    rows = list(csv_rows(sheet))
+    keyed = check_topics.read_intruder_key(key)
+    perfect, wrong = [], []
+    for r in rows:
+        if r["row"] == "unit":
+            is_intr = r["unit"] == keyed[r["item"]]["intruder_unit"]
+            perfect.append({**r, "fits": "no" if is_intr else "yes", "intruder": "x" if is_intr else ""})
+            decoy = "2" if keyed[r["item"]]["intruder_unit"] == "1" else "1"
+            wrong.append({**r, "fits": "yes", "intruder": "x" if r["unit"] == decoy else ""})
+        else:
+            perfect.append(r)
+            wrong.append(r)
+    pa, pb = tmp_path / "topics_a.csv", tmp_path / "topics_b.csv"
+    write_rows(pa, perfect)
+    write_rows(pb, wrong)
+    report = check_topics.intruder_score({"a": check_topics.read_intruder_sheet(pa),
+                                          "b": check_topics.read_intruder_sheet(pb)}, keyed)
+    assert "intruder found: 3/3 (100%" in report
+    assert "intruder found: 0/3 (0%" in report
+    assert "real members that fit: 12/12" in report
+    assert "model said coherent false: 1/1" in report
+    assert "a vs b, same intruder picked: 0/3" in report
+    assert "quote" not in report
+
+
+def csv_rows(path):
+    import csv
+
+    with open(path, encoding="utf-8", newline="") as f:
+        yield from csv.DictReader(f)
+
+
+def write_rows(path, rows):
+    import csv
+
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)

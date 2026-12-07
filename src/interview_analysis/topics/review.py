@@ -175,3 +175,28 @@ def topics_page(title, topics, units):
                          f"<span class=muted>— {esc(units[uid]['label'])}</span></li>")
         body += f'</ul><p class="muted">model notes: {esc(t["model_notes"])}</p></div>'
     return page(title, body)
+
+
+def themes_page(title, themes, topics, units):
+    """One block per theme: name, definition, then its topics with two example quotes each."""
+    body = ""
+    for th in themes:
+        flag = "" if th.get("coherent", True) else ' <span class=warn>model: topics do not fit</span>'
+        body += (f'<div class="cluster"><h3>{th["theme_id"]} · {esc(th["name"])}{flag}</h3>'
+                 f'<span class=muted>{len(th["topic_ids"])} topics · {th["n_units"]} units · '
+                 f'{th["n_participants"]} participants · {th["n_interviews"]} interviews</span>')
+        if "error" in th:
+            body += f'<p class="warn">error: {esc(th["error"])}</p>'
+        else:
+            body += f'<p>{esc(th["definition"])}</p>'
+        body += "<ul>"
+        for tid in th["topic_ids"]:
+            t = topics[tid]
+            body += (f'<li><b>{tid} · {esc(t["name"])}</b> <span class=muted>{t["n_units"]} '
+                     f'units · {t["n_participants"]} participants</span><ul>')
+            for uid in [u for u in t.get("example_unit_ids", []) if u in units][:2]:
+                body += (f"<li><i>“{esc(units[uid]['quote'])}”</i> "
+                         f"<span class=muted>— {esc(units[uid]['label'])}</span></li>")
+            body += "</ul></li>"
+        body += "</ul></div>"
+    return page(title, body)

@@ -8,6 +8,7 @@ be stopped and started again.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -85,7 +86,8 @@ def prompt_version(study, llm_cfg):
     """Short hash of everything that changes what the model sees."""
     ctx = llm_cfg.get("context", {})
     parts = [PROMPT_NAME, SYSTEM_PROMPT, USER_PROMPT, str(ctx.get("previous_exchanges")),
-             str(ctx.get("use_interview_summary")), str(study.get("blind"))]
+             str(ctx.get("use_interview_summary")), str(study.get("blind")),
+             json.dumps(ollama_schema(Answer), sort_keys=True), str(SHORT_QUESTION)]
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:10]
 
 
@@ -247,6 +249,12 @@ def stats(rows):
     return "\n".join(lines)
 
 
+def mean_seconds(rows):
+    """Mean time per answer; rows without a time (None) are left out."""
+    secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
+    return sum(secs) / len(secs) if secs else float("nan")
+
+
 def compare(rows, words, groups=None):
     """Counts per prompt version, on the answers every version has done. No text.
 
@@ -274,5 +282,5 @@ def compare(rows, words, groups=None):
                 f"  {name:<17} {len(units):>6}  {sum(not done[a]['units'] for a in ids):>5}"
                 f"  {sum(not done[a]['units'] for a in long_ids):>4}/{len(long_ids):<5}"
                 f"  {found:>5}/{len(units):<6}"
-                f"  {sum(done[a]['seconds'] for a in ids) / len(ids):>8.1f}")
+                f"  {mean_seconds([done[a] for a in ids]):>8.1f}")
     return "\n".join(lines)

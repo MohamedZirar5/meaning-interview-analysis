@@ -14,6 +14,9 @@ conditions: []
 # within-subject design? (each participant does every condition)
 within_subject: true
 
+# interview ids used to tune prompts: kept out of every validation sample
+pilot_interviews: []
+
 # column names in your transcript files -> our internal names
 columns:
   participant: ""

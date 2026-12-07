@@ -14,6 +14,11 @@ data_dir: raw/sync_async
 conditions: [sync, async]
 within_subject: true
 
+# interviews used to tune the topic extraction prompt (topics/, 2026-12-04): never put
+# them in a validation sample (topics validation-sheet, LLM coding validation notebook)
+pilot_interviews: [VM05-1-sync, VM05-2-async, VM06-1-sync, VM06-2-async,
+                   VM07-1-async, VM07-2-sync]
+
 # column names of the segment / turn tables (preprocessing/turns.py, notebooks)
 columns:
   # the first three come from the filename (VM05-1-Sync...), not the json

@@ -7,6 +7,7 @@ The yaml has no quotes, only names, definitions, criteria, counts and unit ids.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -91,3 +92,94 @@ def draft_header(model, settings):
             f"{datetime.now(timezone.utc):%Y-%m-%d} from clusters ({settings}).\n"
             "# Team review: rename (name), fix definitions and criteria, set keep: false to\n"
             "# drop a topic, merge_into: t05 to merge it into another one, notes in team_notes.\n")
+
+
+def slug(name):
+    """'Confirmed Vertical Body Motion' -> 'confirmed_vertical_body_motion'."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def to_dimensions(topics):
+    """Frozen topics -> coding_dimensions entries for the study config (stage 3).
+
+    Only kept topics that are not merged into another one. No quotes, no unit ids:
+    names, definitions and criteria only, safe to commit.
+    """
+    dims, skipped = [], []
+    for t in topics:
+        if not t.get("keep", True) or t.get("merge_into") or "error" in t:
+            skipped.append(t["topic_id"])
+            continue
+        dims.append({"name": slug(t["name"]), "status": "draft", "topic_id": t["topic_id"],
+                     "definition": t["definition"], "includes": list(t["include_if"]),
+                     "excludes": list(t["exclude_if"])})
+    names = [d["name"] for d in dims]
+    if len(set(names)) < len(names):
+        raise ValueError("two topics give the same dimension name: rename one")
+    return dims, skipped
+
+
+# ---------------------------------------------------------------- themes (higher level)
+
+THEME_PROMPT = (Path(__file__).parent / "theme_prompt.txt").read_text(encoding="utf-8").strip()
+
+
+class Theme(BaseModel):
+    notes: str
+    name: str
+    definition: str
+    coherent: bool
+
+
+def topics_text(topic_ids, topics):
+    """Lines "- name: definition", for the theme prompt. No quotes."""
+    lines = [f"- {topics[t]['name']}: {topics[t].get('definition', '')}" for t in topic_ids]
+    return "TOPICS (name: definition):\n" + "\n".join(lines)
+
+
+def name_themes(themes, topics, chat, llm_cfg, log=print):
+    """Name each theme from the names and definitions of its topics.
+
+    topics: topic_id -> draft topic. A theme with one topic takes that topic's name and
+    definition (no model call). Returns the themes with name, definition etc. added.
+    """
+    schema = ollama_schema(Theme)
+    options = {"temperature": 0, "seed": llm_cfg.get("seed", 42),
+               "num_ctx": llm_cfg["topics"]["num_ctx"]}
+    named = []
+    for n, th in enumerate(themes, 1):
+        th = dict(th)
+        if len(th["topic_ids"]) == 1:
+            t = topics[th["topic_ids"][0]]
+            th.update(name=t["name"], definition=t.get("definition", ""), coherent=True,
+                      model_notes="one topic only: same name as the topic")
+        else:
+            res = chat([{"role": "system", "content": THEME_PROMPT},
+                        {"role": "user", "content": topics_text(th["topic_ids"], topics)}],
+                       format=schema, options=options)
+            try:
+                t = Theme.model_validate_json(res.content)
+            except ValidationError as e:
+                th.update(name="(error)", error=str(e).splitlines()[0])
+            else:
+                th.update(name=t.name, definition=t.definition, coherent=t.coherent,
+                          model_notes=t.notes)
+            log(f"[theme {n}/{len(themes)}] {th['theme_id']} ({len(th['topic_ids'])} topics) "
+                f"{res.seconds or 0:.0f}s")
+        th.update(keep=True, team_notes="")  # filled in by the team
+        named.append(th)
+    return named
+
+
+def themes_table(themes, topics):
+    """One row per topic, with its theme: for topics.csv. Names and counts only."""
+    rows = []
+    for th in themes:
+        for tid in th["topic_ids"]:
+            t = topics[tid]
+            rows.append({"theme_id": th["theme_id"], "theme": th["name"],
+                         "topic_id": tid, "topic": t["name"], "cluster_id": t["cluster_id"],
+                         "n_units": t["n_units"], "n_participants": t["n_participants"],
+                         "theme_units": th["n_units"],
+                         "theme_participants": th["n_participants"]})
+    return rows
