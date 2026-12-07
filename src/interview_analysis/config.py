@@ -47,6 +47,23 @@ def load_llm_config(path: str | Path | None = None) -> dict[str, Any]:
     return _read_yaml(Path(path) if path else CONFIG_DIR / "llm.yaml")
 
 
+def with_experiment(llm_cfg: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """The LLM settings with the overrides of one entry of `experiments` merged in."""
+    if not name:
+        return llm_cfg
+    experiments = llm_cfg.get("experiments") or {}
+    if name not in experiments:
+        raise KeyError(f"no experiment '{name}' in the LLM config, known: {sorted(experiments)}")
+
+    def merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = merge(base.get(k) or {}, v) if isinstance(v, dict) else v
+        return out
+
+    return merge(llm_cfg, experiments[name])
+
+
 def study_data_dir(study: dict[str, Any]) -> Path:
     return data_root() / study["data_dir"]
 

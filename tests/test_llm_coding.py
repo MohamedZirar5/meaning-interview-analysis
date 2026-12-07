@@ -182,6 +182,10 @@ def test_prompts_are_blind_and_contain_protocol(pairs):
     assert "Did it ever feel like you were outside of it?" in system  # anchor example
     user = scoring_user_prompt(pairs[0], [], "summary", STUDY)
     assert "sync" not in user.lower() and "VM99" not in user
+    # context left out on purpose is not the same as the start of the interview
+    assert "start of the interview" in user
+    no_ctx = scoring_user_prompt(pairs[1], None, None, STUDY)
+    assert "start of the interview" not in no_ctx and no_ctx.count("(not given)") == 2
 
 
 # ---------------------------------------------------------------- schema / checks
@@ -221,9 +225,11 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     chat = FakeChat()
     summaries_path, scores_path = tmp_path / "summaries.jsonl", tmp_path / "scores.jsonl"
 
-    # scoring needs summaries first
+    # with the summary in the context, scoring needs summaries first
+    from interview_analysis.config import with_experiment
     with pytest.raises(RuntimeError):
-        score_answers(pairs, STUDY, LLM, chat, scores_path, summaries={}, log=lambda _: None)
+        score_answers(pairs, STUDY, with_experiment(LLM, "with_context"), chat, scores_path,
+                      summaries={}, log=lambda _: None)
 
     assert summarize_interviews(pairs, STUDY, LLM, chat, summaries_path, log=lambda _: None) == 1
     assert "sync" not in chat.calls[0]["messages"][1]["content"].lower()  # summary input is blind
@@ -302,18 +308,24 @@ def test_review_command_uses_pilot_interviews(tmp_path, monkeypatch, pairs):
     write_jsonl(out / "qa_pairs.jsonl", pairs)
     score_answers(pairs, STUDY, LLM, FakeChat(), out / "llm_scores.jsonl", {"VM99-1-Sync": "s"},
                   log=lambda _: None)
-    args = Namespace(interview=None, model=None)
+    args = Namespace(interview=None, model=None, check=False)
 
     with pytest.raises(SystemExit, match="pilot_interviews"):
         cmd_review(args, {**STUDY, "pilot_interviews": []}, LLM)
     cmd_review(args, {**STUDY, "pilot_interviews": ["VM99-1-Sync"]}, LLM)
     assert "Did it ever feel" in (out / "review" / "pilot.html").read_text(encoding="utf-8")
     with pytest.raises(SystemExit, match="VM00"):
-        cmd_review(Namespace(interview=["VM00-1-Sync"], model=None), STUDY, LLM)
+        cmd_review(Namespace(interview=["VM00-1-Sync"], model=None, check=False), STUDY, LLM)
+    with pytest.raises(SystemExit, match="check_interviews"):
+        cmd_review(Namespace(interview=None, model=None, check=True),
+                   {**STUDY, "check_interviews": []}, LLM)
 
 
-def test_study_config_has_a_pilot_list():
-    assert isinstance(STUDY.get("pilot_interviews"), list)
+def test_pilot_and_check_sets_do_not_overlap():
+    pilot, check = STUDY["pilot_interviews"], STUDY["check_interviews"]
+    assert not {i.split("-")[0] for i in pilot} & {i.split("-")[0] for i in check}
+
+
 
 
 def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):
@@ -325,3 +337,78 @@ def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):
                   limit=1, log=lambda _: None)
     (row,) = read_jsonl(tmp_path / "s.jsonl")
     assert row["codes"] is None and row["error"]
+
+
+# ---------------------------------------------------------------- prompt experiments
+
+
+def test_experiments_change_only_what_they_say():
+    from interview_analysis.config import with_experiment
+    from interview_analysis.llm_coding.prompts import scoring_prompt_version
+
+    base = scoring_prompt_version(STUDY, LLM)
+    # writing the defaults explicitly gives the same version as before the switches
+    explicit = {**LLM, "scoring": {**LLM["scoring"], "few_shot": True, "reasoning_first": True}}
+    assert scoring_prompt_version(STUDY, explicit) == base
+
+    zero = with_experiment(LLM, "zero_shot")
+    assert zero["scoring"]["few_shot"] is False and zero["scoring"]["num_ctx"] == LLM["scoring"]["num_ctx"]
+    assert "Example:" in scoring_system_prompt(STUDY, LLM)
+    assert "Example:" not in scoring_system_prompt(STUDY, zero)
+
+    first = with_experiment(LLM, "score_first")
+    assert scoring_system_prompt(STUDY, first) == scoring_system_prompt(STUDY, LLM)
+    with_ctx = with_experiment(LLM, "with_context")
+    assert with_ctx["context"] == {"previous_exchanges": 2, "use_interview_summary": True}
+    versions = {base, scoring_prompt_version(STUDY, zero), scoring_prompt_version(STUDY, first),
+                scoring_prompt_version(STUDY, with_ctx)}
+    assert len(versions) == 4
+    assert with_experiment(LLM, None) is LLM
+    with pytest.raises(KeyError):
+        with_experiment(LLM, "nope")
+
+
+def test_field_order_of_the_schema():
+    dims = dimension_names(STUDY)
+    first = ollama_schema(build_answer_model(dims))["properties"]["calm"]["properties"]
+    assert list(first) == ["quote", "rationale", "status", "score"]
+    last = ollama_schema(build_answer_model(dims, reasoning_first=False))["properties"]["calm"]
+    assert list(last["properties"]) == ["status", "score", "quote", "rationale"]
+
+
+def test_score_first_experiment_runs_and_is_labelled(tmp_path, pairs):
+    from interview_analysis.config import with_experiment
+    from interview_analysis.llm_coding.prompts import scoring_prompt_version
+    from interview_analysis.llm_coding.review import collect, review_html
+
+    scores = tmp_path / "scores.jsonl"
+    for name in (None, "score_first"):
+        chat = FakeChat()
+        cfg = with_experiment(LLM, name)
+        assert score_answers(pairs, STUDY, cfg, chat, scores, {"VM99-1-Sync": "s"},
+                             log=lambda _: None) == 2
+    props = chat.calls[-1]["format"]["properties"]["calm"]["properties"]
+    assert next(iter(props)) == "status"  # the last run asked for the score first
+
+    names = {scoring_prompt_version(STUDY, with_experiment(LLM, n)): n or "baseline"
+             for n in (None, "score_first")}
+    variants, rows = collect(read_jsonl(scores), {p["answer_id"] for p in pairs})
+    page = review_html("x", {"VM99-1-Sync": pairs}, [], variants, rows, dimension_names(STUDY),
+                       STUDY, names)
+    assert "baseline prompt" in page and "score_first prompt" in page
+
+
+def test_a_looping_model_is_cut_and_saved_as_an_error(tmp_path, pairs):
+    class LoopingChat(FakeChat):
+        def __call__(self, messages, *, format=None, options=None):
+            self.calls.append({"options": options})
+            limit = options["num_predict"]
+            return ChatResult('{"floating": {"quote": "and and and and', 500, limit, 0.1)
+
+    chat = LoopingChat()
+    n = score_answers(pairs, STUDY, LLM, chat, tmp_path / "s.jsonl", {"VM99-1-Sync": "s"},
+                      log=lambda _: None)
+    assert n == 2  # the run did not stop on the first answer
+    assert chat.calls[0]["options"]["num_predict"] == LLM["scoring"]["max_output_tokens"]
+    rows = read_jsonl(tmp_path / "s.jsonl")
+    assert all(r["codes"] is None and "looping" in r["error"] for r in rows)

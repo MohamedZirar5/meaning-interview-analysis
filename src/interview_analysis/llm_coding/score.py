@@ -62,12 +62,14 @@ def score_answers(
     if not dims:
         raise ValueError("no coding_dimensions in the study config")
     answer_model = build_answer_model(dims, scoring.get("status", DEFAULT_STATUSES),
-                                      scoring.get("scale", (0, 4)))
+                                      scoring.get("scale", (0, 4)),
+                                      scoring.get("reasoning_first", True))
     schema = ollama_schema(answer_model)
     system = scoring_system_prompt(study, llm_cfg)
     version = scoring_prompt_version(study, llm_cfg)
     temperature, seed = run_settings(llm_cfg, run)
     num_ctx = scoring.get("num_ctx", 8192)
+    max_out = scoring.get("max_output_tokens", 1500)
     n_prev = ctx.get("previous_exchanges", 2)
     use_summary = ctx.get("use_interview_summary", True)
     threshold = scoring.get("fuzzy_quote_threshold", 0.9)
@@ -88,7 +90,7 @@ def score_answers(
                 continue
             if answer_ids is not None and p["answer_id"] not in answer_ids:
                 continue
-            todo.append((p, ps[max(0, i - n_prev):i] if n_prev else []))
+            todo.append((p, ps[max(0, i - n_prev):i] if n_prev else None))
     if limit is not None:
         todo = todo[:limit]
     if use_summary:
@@ -105,7 +107,8 @@ def score_answers(
             [{"role": "system", "content": system},
              {"role": "user", "content": scoring_user_prompt(pair, previous, summary, study)}],
             format=schema,
-            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx},
+            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx,
+                     "num_predict": max_out},
         )
         row: dict[str, Any] = {
             "answer_id": pair["answer_id"],
@@ -121,6 +124,7 @@ def score_answers(
             "error": None,
             "raw": None,
             "prompt_tokens": res.prompt_tokens,
+            "output_tokens": res.output_tokens,
             "seconds": res.seconds,
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
@@ -128,6 +132,8 @@ def score_answers(
             codes = answer_model.model_validate_json(res.content).model_dump()
         except ValidationError as e:
             row["error"] = str(e).splitlines()[0]
+            if res.output_tokens is not None and res.output_tokens >= max_out:
+                row["error"] = f"output cut at {max_out} tokens (the model was probably looping)"
             row["raw"] = res.content  # stays local (outputs/ is gitignored)
         else:
             seen_answer = redact(pair["answer"], study)  # the text the model actually saw

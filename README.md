@@ -19,18 +19,17 @@ ollama pull qwen2.5:7b           # 7b to try things out, 14b (configs/llm.yaml) 
 # 3. The transcripts go in data/raw/sync_async/ (local only, see Data below),
 #    or pass --data-dir to prepare
 python -m interview_analysis.llm_coding prepare   --study sync_async
-python -m interview_analysis.llm_coding summarize --study sync_async --interview VM05-1-Sync --model qwen2.5:7b
 python -m interview_analysis.llm_coding score     --study sync_async --interview VM05-1-Sync --model qwen2.5:7b
 python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
 ```
 
-The last command writes `outputs/sync_async/review/VM05-1-Sync.html`, open it in a browser to read the answers with their codes. For `summarize` and `score`, leave out `--interview` to run on every interview. `score` prints the time per answer and how long is left, and every stage can be stopped and started again. If Ollama complains about `think`, set `think: null` in `configs/llm.yaml`.
+The last command writes `outputs/sync_async/review/VM05-1-Sync.html`, open it in a browser to read the answers with their codes. For `score`, leave out `--interview` to run on every interview. `score` prints the time per answer and how long is left, and every stage can be stopped and started again. If Ollama complains about `think`, set `think: null` in `configs/llm.yaml`.
 
 ## Goal
 
 This repo is a toolkit to analyse interviews from within-subject studies. In this kind of study every participant goes through each condition and is interviewed after each session, with the same interview grid. We want to find out whether people describe their experience differently from one condition to the other, and if so how.
 
-Our main approach is now a context-aware LLM coding of the answers. A local LLM reads each answer together with its question, the previous exchanges and a short summary of the interview, and scores it on a few experiences defined in a coding protocol (floating, presence, calm...). Each score comes with a quote from the answer and a status (lived, hypothetical, denied, absent). Before using the scores, we check them against two humans coding the same answers blind. Then we compare the conditions within each participant, taking the session order into account.
+Our main approach is now a context-aware LLM coding of the answers. A local LLM reads each answer together with its question (the previous exchanges and a short summary of the interview can be added, see below), and scores it on a few experiences defined in a coding protocol (floating, presence, calm...). Each score comes with a quote from the answer and a status (lived, hypothetical, denied, absent). Before using the scores, we check them against two humans coding the same answers blind. Then we compare the conditions within each participant, taking the session order into account.
 
 Nothing about a specific study is hardcoded, it all lives in a study config. The Sync/Async study is the first one we use, but it shouldn't be the last.
 
@@ -48,7 +47,7 @@ Everything runs locally with [Ollama](https://ollama.com), the interviews never 
 
 ```bash
 python -m interview_analysis.llm_coding prepare   --study sync_async  # question/answer pairs
-python -m interview_analysis.llm_coding summarize --study sync_async  # one neutral summary per interview
+python -m interview_analysis.llm_coding summarize --study sync_async  # one neutral summary per interview, only used with the context on
 python -m interview_analysis.llm_coding score     --study sync_async  # scores, quotes and status for every answer
 python -m interview_analysis.llm_coding review    --study sync_async  # the pilot interviews
 python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
@@ -56,9 +55,11 @@ python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.
 
 `prepare` pairs each participant answer with everything the interviewer said before it. Short fillers ("yeah", "mm-hmm") are kept as context but not scored.
 
-`score` makes one call per answer. The model gets the coding protocol, the interview summary, the 2 previous exchanges, the question and the answer, with the condition names removed. It has to answer in a fixed JSON format: for each dimension a quote, a short rationale, a status and a score from 0 to 4. We then check that the quote really is in the answer and that status and score fit together (absent or denied means 0). Each result is saved with the model, the prompt version, the seed and the temperature, so a run can always be traced back. Changing the codebook changes the prompt version, and the answers get scored again.
+`score` makes one call per answer. The model gets the coding protocol, the question and the answer, with the condition names removed. The interview summary and the previous exchanges can be added (`context` in `configs/llm.yaml`), but with them the 7b model coded the context instead of the answer: half of its quotes came from there (notebook 05), so they are off by default. It has to answer in a fixed JSON format: for each dimension a quote, a short rationale, a status and a score from 0 to 4. We then check that the quote really is in the answer and that status and score fit together (absent or denied means 0). Each result is saved with the model, the prompt version, the seed and the temperature, so a run can always be traced back. Changing the codebook changes the prompt version, and the answers get scored again.
 
-`review` writes one HTML page for the pilot interviews (`pilot_interviews` in the study config), or for the ones given with `--interview`. Every model and prompt version that scored them is shown side by side. At the top there are counts per variant and per interview, then you can filter by dimension and show only the answers where the variants disagree or where something was found. Questions and answers are shown as the model saw them, with the removed words. This is what we use to tune the prompt. It contains interview text, so it stays local.
+`review` writes one HTML page for the pilot interviews (`pilot_interviews` in the study config), or for the ones given with `--interview`. `summarize` and `score` take `--pilot` to run only on them. The study config also has a few `check_interviews` from other participants: leave them alone while tuning, and run `--check` once at the end to see if the prompt still works on new people. Every model and prompt version that scored them is shown side by side. At the top there are counts per variant and per interview, then you can filter by dimension and show only the answers where the variants disagree or where something was found. Questions and answers are shown as the model saw them, with the removed words. This is what we use to tune the prompt. It contains interview text, so it stays local.
+
+`score --experiment <name>` runs one of the prompt experiments of `configs/llm.yaml` (`zero_shot`: the codebook without its examples, `score_first`: the score written before the reasoning, `with_context`: the summary and 2 previous exchanges given again). The first two test ideas of the LLM lecture, few-shot learning and chain of thought, against the normal prompt, and [notebooks/05_mohamed_prompt-ablation.ipynb](notebooks/05_mohamed_prompt-ablation.ipynb) compares them.
 
 `codebook` prints the coding protocol. The humans get the exact same text as the model.
 
@@ -76,6 +77,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | Pipeline: summaries, scoring, quote and consistency checks | Ema | `llm_coding/` | in progress |
 | Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | in progress (draft) |
 | Prompt tuning on pilot interviews | everyone | `llm_coding review` | in progress, review page ready, waits for the dimensions and the pilot list |
+| Prompt experiments: few-shot, chain of thought, context | Mohamed | `notebooks/05_mohamed_prompt-ablation.ipynb` | round 1 done (context now off), automatic checks only until the dimensions are frozen |
 | Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
 | Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |

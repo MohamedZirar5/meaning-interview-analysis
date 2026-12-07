@@ -58,8 +58,13 @@ def dimension_names(study: dict[str, Any]) -> list[str]:
     return [d["name"] for d in study.get("coding_dimensions", [])]
 
 
-def render_codebook(study: dict[str, Any], statuses: list[str] | None = None) -> str:
-    """Markdown codebook: status definitions + one section per dimension."""
+def render_codebook(
+    study: dict[str, Any], statuses: list[str] | None = None, examples: bool = True
+) -> str:
+    """Markdown codebook: status definitions + one section per dimension.
+
+    examples=False leaves out the worked examples (zero-shot instead of few-shot).
+    """
     statuses = statuses or list(STATUS_DEFINITIONS)
     default_levels = study.get("score_levels") or {}
     out = ["### Status (for each dimension)", ""]
@@ -73,7 +78,7 @@ def render_codebook(study: dict[str, Any], statuses: list[str] | None = None) ->
         levels = d.get("levels") or default_levels
         if levels:
             out += ["", "Score levels:"] + [f"- {k}: {v}" for k, v in levels.items()]
-        for ex in d.get("examples") or []:
+        for ex in (d.get("examples") or []) if examples else []:
             out += [
                 "",
                 "Example:",
@@ -118,7 +123,7 @@ Rules:
 
 CODING PROTOCOL
 
-{render_codebook(study, scoring.get("status"))}
+{render_codebook(study, scoring.get("status"), scoring.get("few_shot", True))}
 
 Return JSON only, with one entry for each dimension: {dims}."""
 
@@ -138,18 +143,19 @@ Participant: {answer}"""
 
 def scoring_user_prompt(
     pair: dict[str, Any],
-    previous: list[dict[str, Any]],
+    previous: list[dict[str, Any]] | None,
     summary: str | None,
     study: dict[str, Any],
 ) -> str:
+    """previous / summary = None: not given to the model (not the same as the start of the interview)."""
     prev = "\n".join(
         f"Interviewer: {redact(p['question'], study) or '(nothing)'}\n"
         f"Participant: {redact(p['answer'], study)}"
-        for p in previous
+        for p in previous or []
     )
     return SCORING_USER_TEMPLATE.format(
-        summary=summary or "(none)",
-        previous=prev or "(none, this is the start of the interview)",
+        summary=summary or "(not given)",
+        previous=prev or ("(not given)" if previous is None else "(none, this is the start of the interview)"),
         question=redact(pair["question"], study) or "(nothing)",
         answer=redact(pair["answer"], study),
     )
@@ -157,6 +163,9 @@ def scoring_user_prompt(
 
 def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> str:
     ctx = llm_cfg.get("context", {})
+    # the JSON field order is not in the prompt text, so it is added here, only when it
+    # is not the default (the versions of the runs made before this switch stay the same)
+    order = [] if llm_cfg.get("scoring", {}).get("reasoning_first", True) else ["score_first"]
     return _hash(
         TEMPLATE_VERSION,
         scoring_system_prompt(study, llm_cfg),
@@ -164,6 +173,7 @@ def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> st
         str(ctx.get("previous_exchanges")),
         str(ctx.get("use_interview_summary")),
         str(study.get("blind")),
+        *order,
     )
 
 

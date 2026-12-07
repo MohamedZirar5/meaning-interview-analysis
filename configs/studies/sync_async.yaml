@@ -60,10 +60,29 @@ blind:
     - '\b(first|second|1st|2nd)\s+(condition|session|trial)\b'
   redaction: "[...]"
 
-# Interviews we use to tune the prompt (`llm_coding review` without --interview).
-# They are left out of the human validation sample (notebooks/04_mohamed_llm-validation.ipynb).
-# Pick a few, from both conditions, e.g. [VM05-1-Sync, VM05-2-Async]
-pilot_interviews: []
+# Interviews we use to tune the prompt (`--pilot` in summarize / score, and `review`).
+# Picked for variety: 2 Sync first, 2 Async first, talkative and terse.
+# Always both interviews of a participant.
+pilot_interviews:
+  - VM05-1-Sync
+  - VM05-2-Async
+  - VM24-1-Sync
+  - VM24-2-Async
+  - VM42-1-Async
+  - VM42-2-Sync
+  - VM07-1-Async
+  - VM07-2-Sync
+
+# Check set (`--check`): drawn at random (seed 0) from the other participants. Not scored
+# or read while tuning, only once at the end to see if the prompt still works on new people.
+# Both lists are left out of the human validation sample (notebooks/04_mohamed_llm-validation.ipynb).
+check_interviews:
+  - VM33-1-Sync
+  - VM33-2-Async
+  - VM35-1-Sync
+  - VM35-2-Async
+  - VM09-1-Async
+  - VM09-2-Sync
 
 # ---------------------------------------------------------------------------
 # Coding protocol. Single source of truth: the LLM prompt AND the human

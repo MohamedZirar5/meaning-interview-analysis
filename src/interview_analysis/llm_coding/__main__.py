@@ -3,6 +3,8 @@
     python -m interview_analysis.llm_coding prepare   --study sync_async [--data-dir data]
     python -m interview_analysis.llm_coding summarize --study sync_async --limit-interviews 1
     python -m interview_analysis.llm_coding score     --study sync_async --limit 20
+    python -m interview_analysis.llm_coding score     --study sync_async --pilot
+    python -m interview_analysis.llm_coding score     --study sync_async --pilot --experiment zero_shot
     python -m interview_analysis.llm_coding review    --study sync_async  # pilot interviews
     python -m interview_analysis.llm_coding review    --study sync_async --interview VM05-1-Sync
     python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.md
@@ -21,6 +23,7 @@ from interview_analysis.config import (
     load_study,
     study_data_dir,
     study_outputs_dir,
+    with_experiment,
 )
 from interview_analysis.llm_coding.io import read_jsonl, write_jsonl
 from interview_analysis.llm_coding.prompts import render_codebook, summary_prompt_version
@@ -84,7 +87,17 @@ def _pairs(study):
     return pairs
 
 
-def _interview_ids(args, pairs) -> list[str] | None:
+def _pilot(study, check: bool = False) -> list[str]:
+    key = "check_interviews" if check else "pilot_interviews"
+    ids = list(dict.fromkeys(study.get(key) or []))
+    if not ids:
+        raise SystemExit(f"no {key} in the study yaml: add some, or pass --interview")
+    return ids
+
+
+def _interview_ids(args, pairs, study) -> list[str] | None:
+    if args.pilot or args.check:
+        return _pilot(study, args.check)
     if args.interview:
         return args.interview
     if args.limit_interviews:
@@ -97,7 +110,7 @@ def cmd_summarize(args, study, llm_cfg) -> None:
 
     pairs = _pairs(study)
     n = summarize_interviews(pairs, study, llm_cfg, _chat(args, llm_cfg),
-                             _paths(study)["summaries"], _interview_ids(args, pairs))
+                             _paths(study)["summaries"], _interview_ids(args, pairs, study))
     print(f"{n} new summaries -> {_paths(study)['summaries']}")
 
 
@@ -115,21 +128,22 @@ def cmd_score(args, study, llm_cfg) -> None:
         answer_ids = {line.strip() for line in lines if line.strip()}
     n = score_answers(pairs, study, llm_cfg, chat, _paths(study)["scores"], summaries,
                       run=args.run, answer_ids=answer_ids,
-                      interview_ids=_interview_ids(args, pairs), limit=args.limit)
+                      interview_ids=_interview_ids(args, pairs, study), limit=args.limit)
     print(f"{n} answers scored -> {_paths(study)['scores']}")
 
 
 def cmd_review(args, study, llm_cfg) -> None:
-    from interview_analysis.llm_coding.prompts import dimension_names
+    from interview_analysis.llm_coding.prompts import dimension_names, scoring_prompt_version
     from interview_analysis.llm_coding.review import collect, review_html, stats_text
 
+    # prompt version -> experiment name, to label the columns of the page
+    names = {scoring_prompt_version(study, with_experiment(llm_cfg, n)): n or "baseline"
+             for n in [None, *(llm_cfg.get("experiments") or {})]}
     if args.interview:
         ids = list(dict.fromkeys(args.interview))
         name = ids[0] if len(ids) == 1 else "selection"
     else:
-        ids, name = list(dict.fromkeys(study.get("pilot_interviews") or [])), "pilot"
-        if not ids:
-            raise SystemExit("no pilot_interviews in the study yaml: add some, or pass --interview")
+        ids, name = _pilot(study, args.check), "check" if args.check else "pilot"
     all_pairs = _pairs(study)
     interviews = {i: [p for p in all_pairs if p["interview_id"] == i] for i in ids}
     unknown = [i for i, ps in interviews.items() if not ps]
@@ -147,13 +161,13 @@ def cmd_review(args, study, llm_cfg) -> None:
     dims = dimension_names(study)
     out = study_outputs_dir(study) / "review" / f"{name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(review_html(name, interviews, summaries, variants, rows, dims, study),
+    out.write_text(review_html(name, interviews, summaries, variants, rows, dims, study, names),
                    encoding="utf-8")
     n_todo = sum(not p["is_filler"] for ps in interviews.values() for p in ps)
     print(f"{len(interviews)} interview(s), {n_todo} answers to score")
     if not_scored:
         print(f"not scored yet: {not_scored}")
-    print(stats_text(variants, rows, dims))  # counts only, safe to paste
+    print(stats_text(variants, rows, dims, names))  # counts only, safe to paste
     print(f"-> {out}  (local only, contains interview text)")
 
 
@@ -176,20 +190,27 @@ def main() -> None:
             p.add_argument("--model", help="override the model, e.g. qwen2.5:7b")
             p.add_argument("--interview", action="append", help="interview id (repeatable)")
             p.add_argument("--limit-interviews", type=int, help="only the first N interviews")
+            p.add_argument("--pilot", action="store_true",
+                           help="only the pilot_interviews of the study yaml")
         if name == "score":
             p.add_argument("--limit", type=int, help="only the first N answers")
             p.add_argument("--run", type=int, default=0,
                            help="0 = main run; 1, 2... = stability runs (other seed, temp)")
             p.add_argument("--answers", help="text file with one answer_id per line")
+            p.add_argument("--experiment", help="name in `experiments` of the LLM config, "
+                           "e.g. zero_shot")
         if name == "review":
             p.add_argument("--interview", action="append",
                            help="e.g. VM05-1-Sync (repeatable); default: pilot_interviews "
                            "of the study yaml")
             p.add_argument("--model", action="append",
                            help="only these models (repeatable); default: all")
+        if name in ("summarize", "score", "review"):
+            p.add_argument("--check", action="store_true",
+                           help="only the check_interviews of the study yaml (at the end)")
     args = ap.parse_args()
     study = load_study(args.study)
-    llm_cfg = load_llm_config(args.llm_config)
+    llm_cfg = with_experiment(load_llm_config(args.llm_config), getattr(args, "experiment", None))
     {"prepare": cmd_prepare, "summarize": cmd_summarize, "score": cmd_score,
      "review": cmd_review, "codebook": cmd_codebook}[args.cmd](args, study, llm_cfg)
 

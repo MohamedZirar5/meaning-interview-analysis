@@ -40,8 +40,7 @@ speakers:
 fillers: []
 
 # interview ids used to tune the prompt, kept out of the human validation
-pilot_interviews: [VM05-1-Sync, VM05-2-Async, VM24-1-Sync, VM24-2-Async,
-                   VM42-1-Async, VM42-2-Sync, VM07-1-Async, VM07-2-Sync]
+pilot_interviews: []
 
 # experiences / dimensions for the LLM coding (see docs/coding_protocol.md)
 coding_dimensions: []

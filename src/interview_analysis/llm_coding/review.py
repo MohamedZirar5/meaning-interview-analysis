@@ -18,8 +18,10 @@ from interview_analysis.llm_coding.prompts import redact
 Variant = tuple[str, str, int]  # model, prompt_version, run
 
 
-def variant_label(v: Variant) -> str:
-    return f"{v[0]} · prompt {v[1][:6]} · run {v[2]}"
+def variant_label(v: Variant, names: dict[str, str] | None = None) -> str:
+    """names: prompt_version -> experiment name (baseline, zero_shot...), if known."""
+    name = (names or {}).get(v[1])
+    return f"{v[0]} · {name + ' ' if name else ''}prompt {v[1][:6]} · run {v[2]}"
 
 
 def collect(
@@ -47,6 +49,7 @@ def stats_text(
     variants: list[Variant],
     rows: dict[Variant, dict[str, dict[str, Any]]],
     dims: list[str],
+    names: dict[str, str] | None = None,
 ) -> str:
     out = []
     for v in variants:
@@ -56,7 +59,7 @@ def stats_text(
         secs = [r["seconds"] for r in rows[v].values() if r.get("seconds")]
         nonzero = {d: sum(r["codes"][d]["score"] > 0 for r in rs) for d in dims}
         out.append(
-            f"{variant_label(v)}\n"
+            f"{variant_label(v, names)}\n"
             f"  {len(rs)} scored, {n_err} errors, {n_warn} warnings, "
             f"{(sum(secs) / len(secs)) if secs else 0:.1f} s/answer\n"
             f"  answers with score > 0: {nonzero}"
@@ -72,7 +75,7 @@ def stats_text(
             exact = sum(x == y for x, y in zip(sa, sb))
             present = sum((x > 0) == (y > 0) for x, y in zip(sa, sb))
             same[d] = f"{exact}/{len(common)} same score, {present}/{len(common)} same present/absent"
-        out.append(f"agreement  [{variant_label(a)}]  vs  [{variant_label(b)}]")
+        out.append(f"agreement  [{variant_label(a, names)}]  vs  [{variant_label(b, names)}]")
         out += [f"  {d}: {s}" for d, s in same.items()]
     return "\n".join(out)
 
@@ -147,6 +150,7 @@ def _counts_html(
     variants: list[Variant],
     rows: dict[Variant, dict[str, dict[str, Any]]],
     dims: list[str],
+    names: dict[str, str] | None = None,
 ) -> str:
     """Counts at the top of the page: per variant, then per interview (links to the sections)."""
     ids = [p["answer_id"] for ps in interviews.values() for p in ps if not p["is_filler"]]
@@ -158,7 +162,7 @@ def _counts_html(
         rs = [rows[v][i] for i in ids if i in rows[v]]
         ok = [r for r in rs if r["codes"]]
         n_found = "".join(f"<td>{sum(r['codes'][d]['score'] > 0 for r in ok)}</td>" for d in dims)
-        h.append(f"<tr><td>{html.escape(variant_label(v))}</td><td>{len(ok)}/{len(ids)}</td>"
+        h.append(f"<tr><td>{html.escape(variant_label(v, names))}</td><td>{len(ok)}/{len(ids)}</td>"
                  f"<td>{sum(1 for r in rs if r['error'])}</td>"
                  f"<td>{sum(len(r['warnings']) for r in rs)}</td>{n_found}</tr>")
     if len(variants) > 1:
@@ -196,6 +200,7 @@ def review_html(
     rows: dict[Variant, dict[str, dict[str, Any]]],
     dims: list[str],
     study: dict[str, Any],
+    names: dict[str, str] | None = None,
 ) -> str:
     """One page for several interviews: counts, filters, then every answer with its codes.
 
@@ -207,7 +212,7 @@ def review_html(
          f"<h1>Review: {html.escape(title)}</h1>",
          ('<p class="muted">Local only: contains interview text. Do not commit or share. '
           "Questions and answers are shown as the model saw them, [...] = removed words.</p>"),
-         _counts_html(interviews, variants, rows, dims),
+         _counts_html(interviews, variants, rows, dims, names),
          ('<div class="controls">'
           f'<label>dimension <select id="dim" onchange="applyFilters()">'
           f'<option value="">all</option>{options}</select></label>'
@@ -216,7 +221,7 @@ def review_html(
           '<label><input type=checkbox id="only-found" onchange="applyFilters()"> '
           "only answers with a score &gt; 0</label></div>")]
 
-    head = "".join(f"<th>{html.escape(variant_label(v))}</th>" for v in variants)
+    head = "".join(f"<th>{html.escape(variant_label(v, names))}</th>" for v in variants)
     for iid, pairs in interviews.items():
         h.append(f'<h2 id="{html.escape(iid)}">{html.escape(iid)}</h2>')
         for s in summaries:

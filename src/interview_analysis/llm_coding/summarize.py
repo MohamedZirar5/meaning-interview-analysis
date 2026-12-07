@@ -45,6 +45,7 @@ def summarize_interviews(
     }
     digest = chat.model_digest()
     num_ctx = llm_cfg.get("summary", {}).get("num_ctx", 16384)
+    max_out = llm_cfg.get("summary", {}).get("max_output_tokens", 800)
     system = summary_system_prompt(llm_cfg)
 
     todo = [
@@ -56,9 +57,12 @@ def summarize_interviews(
         res = chat(
             [{"role": "system", "content": system},
              {"role": "user", "content": summary_user_prompt(ps, study)}],
-            options={"temperature": 0, "seed": llm_cfg.get("seed", 42), "num_ctx": num_ctx},
+            options={"temperature": 0, "seed": llm_cfg.get("seed", 42), "num_ctx": num_ctx,
+                     "num_predict": max_out},
         )
         warnings = truncation_warning(res, num_ctx)
+        if res.output_tokens is not None and res.output_tokens >= max_out:
+            warnings.append(f"summary cut at {max_out} tokens (the model was probably looping)")
         append_jsonl(out_path, {
             "interview_id": iid,
             "summary": res.content.strip(),

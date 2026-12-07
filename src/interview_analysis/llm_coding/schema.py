@@ -19,17 +19,18 @@ def build_answer_model(
     dimensions: list[str],
     statuses: list[str] | tuple[str, ...] = DEFAULT_STATUSES,
     scale: tuple[int, int] | list[int] = (0, 4),
+    reasoning_first: bool = True,
 ) -> type[BaseModel]:
     status_t = Literal[tuple(statuses)]  # type: ignore[valid-type]
     score_t = Literal[tuple(range(scale[0], scale[1] + 1))]  # type: ignore[valid-type]
-    # field order matters: the model writes the evidence and its reasoning before the score
-    dim_model = create_model(
-        "DimCode",
-        quote=(str, ...),
-        rationale=(str, ...),
-        status=(status_t, ...),
-        score=(score_t, ...),
-    )
+    # field order matters: the model generates the JSON left to right, so with
+    # reasoning_first it writes the evidence and its reasoning before the score (a small
+    # chain of thought). False puts the decision first, to measure what that order brings.
+    fields = {"quote": (str, ...), "rationale": (str, ...),
+              "status": (status_t, ...), "score": (score_t, ...)}
+    order = (["quote", "rationale", "status", "score"] if reasoning_first
+             else ["status", "score", "quote", "rationale"])
+    dim_model = create_model("DimCode", **{f: fields[f] for f in order})
     return create_model("AnswerCode", **{d: (dim_model, ...) for d in dimensions})
 
 
