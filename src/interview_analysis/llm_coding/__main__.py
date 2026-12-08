@@ -19,6 +19,7 @@ import argparse
 from pathlib import Path
 
 from interview_analysis.config import (
+    inside_repo,
     load_llm_config,
     load_study,
     study_data_dir,
@@ -35,7 +36,7 @@ def _paths(study: dict) -> dict[str, Path]:
             "scores": out / "llm_scores.jsonl"}
 
 
-def cmd_prepare(args, study, llm_cfg) -> None:
+def cmd_prepare(args, study) -> None:
     from interview_analysis.preprocessing.qa_pairs import build_qa_pairs
     from interview_analysis.preprocessing.turns import (
         PARTICIPANT,
@@ -46,7 +47,7 @@ def cmd_prepare(args, study, llm_cfg) -> None:
         load_segments,
     )
 
-    data_dir = Path(args.data_dir) if args.data_dir else study_data_dir(study)
+    data_dir = inside_repo(args.data_dir) if args.data_dir else study_data_dir(study)
     if not data_dir.exists():
         raise SystemExit(f"no data at {data_dir}: see data_dir in the study config, "
                          "or pass --data-dir")
@@ -95,14 +96,26 @@ def _pilot(study, check: bool = False) -> list[str]:
     return ids
 
 
+def _check_known(ids, pairs) -> None:
+    """Stop on an id that is not in the data, else a typo silently selects nothing."""
+    known = {p["interview_id"] for p in pairs}
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        raise SystemExit(f"not in the data: {unknown} (ids are case-sensitive, "
+                         f"e.g. {min(known) if known else 'run prepare first'})")
+
+
 def _interview_ids(args, pairs, study) -> list[str] | None:
-    if args.pilot or args.check:
-        return _pilot(study, args.check)
-    if args.interview:
-        return args.interview
-    if args.limit_interviews:
+    if args.limit_interviews and not (args.pilot or args.check or args.interview):
         return sorted({p["interview_id"] for p in pairs})[: args.limit_interviews]
-    return None
+    if args.pilot or args.check:
+        ids = _pilot(study, args.check)
+    elif args.interview:
+        ids = args.interview
+    else:
+        return None
+    _check_known(ids, pairs)
+    return ids
 
 
 def cmd_summarize(args, study, llm_cfg) -> None:
@@ -124,7 +137,7 @@ def cmd_score(args, study, llm_cfg) -> None:
                                summary_prompt_version(study, llm_cfg))
     answer_ids = None
     if args.answers:
-        lines = Path(args.answers).read_text(encoding="utf-8").splitlines()
+        lines = inside_repo(args.answers, (".txt",)).read_text(encoding="utf-8").splitlines()
         answer_ids = {line.strip() for line in lines if line.strip()}
     n = score_answers(pairs, study, llm_cfg, chat, _paths(study)["scores"], summaries,
                       run=args.run, answer_ids=answer_ids,
@@ -145,10 +158,8 @@ def cmd_review(args, study, llm_cfg) -> None:
     else:
         ids, name = _pilot(study, args.check), "check" if args.check else "pilot"
     all_pairs = _pairs(study)
+    _check_known(ids, all_pairs)
     interviews = {i: [p for p in all_pairs if p["interview_id"] == i] for i in ids}
-    unknown = [i for i, ps in interviews.items() if not ps]
-    if unknown:
-        raise SystemExit(f"no answers for interview(s) {unknown}")
     answer_ids = {p["answer_id"] for ps in interviews.values() for p in ps}
     variants, rows = collect(read_jsonl(_paths(study)["scores"]), answer_ids, args.model)
     if not variants:
@@ -171,7 +182,7 @@ def cmd_review(args, study, llm_cfg) -> None:
     print(f"-> {out}  (local only, contains interview text)")
 
 
-def cmd_codebook(args, study, llm_cfg) -> None:
+def cmd_codebook(study, llm_cfg) -> None:
     print(f"# Codebook: {study['name']}\n")
     print(render_codebook(study, llm_cfg.get("scoring", {}).get("status")))
 
@@ -181,8 +192,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("prepare", "summarize", "score", "review", "codebook"):
         p = sub.add_parser(name)
-        p.add_argument("--study", required=True, help="name in configs/studies/ or a yaml path")
-        p.add_argument("--llm-config", default=None, help="default configs/llm.yaml")
+        p.add_argument("--study", required=True, help="study name, a yaml file in configs/studies/")
+        p.add_argument("--llm-config", default=None, help="name of a yaml file in configs/, default llm")
         if name == "prepare":
             p.add_argument("--data-dir", help="folder with the transcripts, "
                            "default: data_dir of the study config")
@@ -211,8 +222,16 @@ def main() -> None:
     args = ap.parse_args()
     study = load_study(args.study)
     llm_cfg = with_experiment(load_llm_config(args.llm_config), getattr(args, "experiment", None))
-    {"prepare": cmd_prepare, "summarize": cmd_summarize, "score": cmd_score,
-     "review": cmd_review, "codebook": cmd_codebook}[args.cmd](args, study, llm_cfg)
+    if args.cmd == "prepare":
+        cmd_prepare(args, study)
+    elif args.cmd == "summarize":
+        cmd_summarize(args, study, llm_cfg)
+    elif args.cmd == "score":
+        cmd_score(args, study, llm_cfg)
+    elif args.cmd == "review":
+        cmd_review(args, study, llm_cfg)
+    else:
+        cmd_codebook(study, llm_cfg)
 
 
 if __name__ == "__main__":

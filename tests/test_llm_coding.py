@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pandas as pd
 import pytest
@@ -172,7 +173,9 @@ def test_pairs_follow_the_parts_of_a_split_recording():
 def test_redact():
     text = "Subject number ninety nine, first condition. The Sync one, not asynchronous."
     out = redact(text, STUDY)
-    assert "sync" not in out.lower() and "ninety" not in out and "first condition" not in out
+    assert "sync" not in out.lower()
+    assert "ninety" not in out
+    assert "first condition" not in out
 
 
 def test_prompts_are_blind_and_contain_protocol(pairs):
@@ -181,11 +184,13 @@ def test_prompts_are_blind_and_contain_protocol(pairs):
         assert f"### {d}" in system
     assert "Did it ever feel like you were outside of it?" in system  # anchor example
     user = scoring_user_prompt(pairs[0], [], "summary", STUDY)
-    assert "sync" not in user.lower() and "VM99" not in user
+    assert "sync" not in user.lower()
+    assert "VM99" not in user
     # context left out on purpose is not the same as the start of the interview
     assert "start of the interview" in user
     no_ctx = scoring_user_prompt(pairs[1], None, None, STUDY)
-    assert "start of the interview" not in no_ctx and no_ctx.count("(not given)") == 2
+    assert "start of the interview" not in no_ctx
+    assert no_ctx.count("(not given)") == 2
 
 
 # ---------------------------------------------------------------- schema / checks
@@ -242,8 +247,10 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     r = rows[1]
     assert r["codes"]["bodily_dissolution"]["score"] == 2
     assert r["quote_match"]["bodily_dissolution"] == "exact"
-    assert r["warnings"] == [] and r["error"] is None
-    assert r["model_digest"] == "sha256:fake" and "condition" not in r
+    assert r["warnings"] == []
+    assert r["error"] is None
+    assert r["model_digest"] == "sha256:fake"
+    assert "condition" not in r
     assert chat.calls[-1]["options"]["num_ctx"] == LLM["scoring"]["num_ctx"]
 
     # resume: nothing left to do
@@ -252,7 +259,8 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     assert score_answers(pairs, STUDY, LLM, chat, scores_path, summaries, run=1,
                          log=lambda _: None) == 2
     opts = chat.calls[-1]["options"]
-    assert opts["seed"] == LLM["seed"] + 1 and opts["temperature"] == LLM["stability"]["temperature"]
+    assert opts["seed"] == LLM["seed"] + 1
+    assert opts["temperature"] == LLM["stability"]["temperature"]
 
 
 def test_review_two_models(tmp_path, pairs):
@@ -279,7 +287,8 @@ def test_review_two_models(tmp_path, pairs):
     assert [v[0] for v in variants] == ["fake-model", "other-model"]
     dims = dimension_names(STUDY)
     stats = stats_text(variants, rows, dims)
-    assert "calm: 1/2 same score" in stats and "floating: 2/2 same score" in stats
+    assert "calm: 1/2 same score" in stats
+    assert "floating: 2/2 same score" in stats
     page = review_html("VM99-1-Sync", {"VM99-1-Sync": pairs}, [], variants, rows, dims, STUDY)
     assert "Did it ever feel like you were outside of it?" in page
     assert page.count('class="disagree') == 1  # only calm on the first answer
@@ -322,8 +331,21 @@ def test_review_command_uses_pilot_interviews(tmp_path, monkeypatch, pairs):
 
 
 def test_pilot_and_check_sets_do_not_overlap():
-    pilot, check = STUDY["pilot_interviews"], STUDY["check_interviews"]
-    assert not {i.split("-")[0] for i in pilot} & {i.split("-")[0] for i in check}
+    # per participant, read from the id with the study's own filename pattern
+    pattern = re.compile(STUDY["filename_pattern"])
+
+    def participants(ids):
+        return {pattern.match(i)["participant"] for i in ids}  # fails on a malformed id
+
+    assert participants(STUDY["pilot_interviews"]).isdisjoint(participants(STUDY["check_interviews"]))
+
+
+def test_unknown_interview_ids_stop_the_command(pairs):
+    from interview_analysis.llm_coding.__main__ import _check_known
+
+    _check_known(["VM99-1-Sync"], pairs)
+    with pytest.raises(SystemExit, match="case-sensitive"):
+        _check_known(["VM99-1-sync"], pairs)  # lowercase: matches nothing
 
 
 
@@ -336,7 +358,8 @@ def test_invalid_model_output_is_kept_as_error(tmp_path, pairs):
     score_answers(pairs, STUDY, LLM, BrokenChat(), tmp_path / "s.jsonl", {"VM99-1-Sync": "s"},
                   limit=1, log=lambda _: None)
     (row,) = read_jsonl(tmp_path / "s.jsonl")
-    assert row["codes"] is None and row["error"]
+    assert row["codes"] is None
+    assert row["error"]
 
 
 # ---------------------------------------------------------------- prompt experiments
@@ -359,10 +382,14 @@ def test_experiments_change_only_what_they_say():
     first = with_experiment(LLM, "score_first")
     assert scoring_system_prompt(STUDY, first) == scoring_system_prompt(STUDY, LLM)
     with_ctx = with_experiment(LLM, "with_context")
-    assert with_ctx["context"] == {"previous_exchanges": 2, "use_interview_summary": True}
+    assert with_ctx["context"]["previous_exchanges"] == 2
+    assert with_ctx["context"]["use_interview_summary"] is True
+    earlier = with_experiment(LLM, "earlier_question")
+    assert earlier["context"]["short_question_words"] == 6
+    assert earlier["context"]["previous_exchanges"] == LLM["context"]["previous_exchanges"]
     versions = {base, scoring_prompt_version(STUDY, zero), scoring_prompt_version(STUDY, first),
-                scoring_prompt_version(STUDY, with_ctx)}
-    assert len(versions) == 4
+                scoring_prompt_version(STUDY, with_ctx), scoring_prompt_version(STUDY, earlier)}
+    assert len(versions) == 5
     assert with_experiment(LLM, None) is LLM
     with pytest.raises(KeyError):
         with_experiment(LLM, "nope")
@@ -412,3 +439,30 @@ def test_a_looping_model_is_cut_and_saved_as_an_error(tmp_path, pairs):
     assert chat.calls[0]["options"]["num_predict"] == LLM["scoring"]["max_output_tokens"]
     rows = read_jsonl(tmp_path / "s.jsonl")
     assert all(r["codes"] is None and "looping" in r["error"] for r in rows)
+
+
+def test_a_short_question_gets_the_earlier_one():
+    from interview_analysis.llm_coding.prompts import earlier_question
+    from interview_analysis.llm_coding.score import _todo
+
+    answers = [
+        {"answer_id": "VM99-1-Sync#000", "interview_id": "VM99-1-Sync", "index": 0,
+         "question": "Did you have a feeling of floating at some point?", "answer": "A bit.",
+         "is_filler": False},
+        {"answer_id": "VM99-1-Sync#001", "interview_id": "VM99-1-Sync", "index": 1,
+         "question": "No worries.", "answer": "Like I was drifting.", "is_filler": False},
+    ]
+    assert earlier_question(answers, 0, 6) is None  # a real question
+    assert earlier_question(answers, 1, 6) == answers[0]["question"]
+    assert earlier_question(answers, 1, 0) is None  # off
+    short_real_question = [answers[0], {**answers[1], "question": "And how did you feel?"}]
+    assert earlier_question(short_real_question, 1, 6) is None
+
+    todo = _todo(answers, set(), 0, None, None, short_question_words=6)
+    (_, prev0, earlier0), (_, prev1, earlier1) = todo
+    assert prev0 is None and prev1 is None  # still no previous exchanges
+    assert earlier0 is None
+    user = scoring_user_prompt(answers[1], prev1, None, STUDY, earlier1)
+    assert "still answering was" in user
+    assert "floating at some point" in user
+    assert "A bit." not in user  # only the question, not the earlier answer

@@ -6,7 +6,8 @@ previous answer, not only the last sentence (`previous_other` in the raw files o
 the actual question). Filler answers ("yeah", "mm-hmm") are kept, flagged with `is_filler`,
 so they still show up as context but can be skipped when scoring. A "yes" right after a
 real question is not a filler though: "Did you feel like floating?" "Yes." is a confirmation
-and has to be scored.
+and has to be scored. `question_end` is the end time of the last interviewer turn before the
+answer (NaN if it was in another recording), used for response latency (features/qa_features.py).
 
 Shared with Mohamed's per-question analysis (idea 3).
 """
@@ -16,7 +17,7 @@ import pandas as pd
 from interview_analysis.preprocessing.turns import PARTICIPANT, is_filler
 
 PAIR_COLUMNS = ["answer_id", "interview_id", "participant", "order", "condition", "recording",
-                "index", "question", "answer", "start", "end", "is_filler"]
+                "index", "question", "answer", "start", "end", "is_filler", "question_end"]
 
 
 def asks_something(question):
@@ -35,10 +36,12 @@ def build_qa_pairs(turns, fillers=()):
     pairs = []
     for interview, interview_turns in turns.groupby("interview", sort=True):
         question = []
+        question_end, question_recording = float("nan"), None
         index = 0
         for turn in interview_turns.itertuples():
             if turn.role != PARTICIPANT:
                 question.append(turn.text)
+                question_end, question_recording = turn.end, turn.recording
                 continue
             question_text = " ".join(question)
             pairs.append({
@@ -54,7 +57,11 @@ def build_qa_pairs(turns, fillers=()):
                 "start": turn.start,
                 "end": turn.end,
                 "is_filler": is_filler(turn.text, fillers) and not asks_something(question_text),
+                "question_end": (
+                    question_end if question_recording == turn.recording else float("nan")
+                ),
             })
             question = []
+            question_end, question_recording = float("nan"), None
             index += 1
     return pd.DataFrame(pairs, columns=PAIR_COLUMNS)

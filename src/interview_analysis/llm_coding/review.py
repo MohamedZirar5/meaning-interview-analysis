@@ -224,28 +224,53 @@ def review_html(
     head = "".join(f"<th>{html.escape(variant_label(v, names))}</th>" for v in variants)
     for iid, pairs in interviews.items():
         h.append(f'<h2 id="{html.escape(iid)}">{html.escape(iid)}</h2>')
-        for s in summaries:
-            if s["interview_id"] == iid:
-                h.append(f'<div class="summary"><b>Summary</b> <span class="muted">'
-                         f'({html.escape(s["model"])} · prompt {s["prompt_version"][:6]})</span>'
-                         f'<br>{html.escape(s["summary"])}</div>')
+        h += [_summary_html(s) for s in summaries if s["interview_id"] == iid]
         for p in sorted(pairs, key=lambda p: p["index"]):
-            aid = p["answer_id"]
-            body = []
-            if not p["is_filler"]:
-                for d in dims:
-                    scores = _scores(aid, d, variants, rows)
-                    cls = " ".join(c for c, on in (("disagree", len(set(scores)) > 1),
-                                                   ("found", any(s > 0 for s in scores))) if on)
-                    cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
-                    body.append(f'<tr class="{cls}" data-dim="{html.escape(d)}">'
-                                f'<td class="dim">{html.escape(d)}</td>{cells}</tr>')
-            h.append(f'<div class="pair{" filler" if p["is_filler"] else ""}">'
-                     f'<div class="muted">#{p["index"]:03d}'
-                     f'{" · filler, not scored" if p["is_filler"] else ""}</div>')
-            h.append(_text_html("Q", p["question"], redact(p["question"], study), "q"))
-            h.append(_text_html("A", p["answer"], redact(p["answer"], study), "a"))
-            if body:
-                h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
-            h.append("</div>")
+            h.append(_pair_html(p, variants, rows, dims, head, study))
+    return "\n".join(h)
+
+
+def _summary_html(s: dict[str, Any]) -> str:
+    return (f'<div class="summary"><b>Summary</b> <span class="muted">'
+            f'({html.escape(s["model"])} · prompt {s["prompt_version"][:6]})</span>'
+            f'<br>{html.escape(s["summary"])}</div>')
+
+
+def _dimension_rows(
+    aid: str,
+    variants: list[Variant],
+    rows: dict[Variant, dict[str, dict[str, Any]]],
+    dims: list[str],
+) -> list[str]:
+    """One table row per dimension, with the classes the filters use (disagree, found)."""
+    body = []
+    for d in dims:
+        scores = _scores(aid, d, variants, rows)
+        cls = " ".join(c for c, on in (("disagree", len(set(scores)) > 1),
+                                       ("found", any(s > 0 for s in scores))) if on)
+        cells = "".join(_cell(rows[v].get(aid), d) for v in variants)
+        body.append(f'<tr class="{cls}" data-dim="{html.escape(d)}">'
+                    f'<td class="dim">{html.escape(d)}</td>{cells}</tr>')
+    return body
+
+
+def _pair_html(
+    p: dict[str, Any],
+    variants: list[Variant],
+    rows: dict[Variant, dict[str, dict[str, Any]]],
+    dims: list[str],
+    head: str,
+    study: dict[str, Any],
+) -> str:
+    body = [] if p["is_filler"] else _dimension_rows(p["answer_id"], variants, rows, dims)
+    h = [
+        (f'<div class="pair{" filler" if p["is_filler"] else ""}">'
+         f'<div class="muted">#{p["index"]:03d}'
+         f'{" · filler, not scored" if p["is_filler"] else ""}</div>'),
+        _text_html("Q", p["question"], redact(p["question"], study), "q"),
+        _text_html("A", p["answer"], redact(p["answer"], study), "a"),
+    ]
+    if body:
+        h.append(f'<table><tr><th class="dim">dimension</th>{head}</tr>{"".join(body)}</table>')
+    h.append("</div>")
     return "\n".join(h)

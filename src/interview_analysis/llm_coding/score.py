@@ -19,6 +19,7 @@ from interview_analysis.llm_coding.client import truncation_warning
 from interview_analysis.llm_coding.io import append_jsonl, read_jsonl
 from interview_analysis.llm_coding.prompts import (
     dimension_names,
+    earlier_question,
     redact,
     scoring_prompt_version,
     scoring_system_prompt,
@@ -81,76 +82,95 @@ def score_answers(
         if r["run"] == run and r["prompt_version"] == version and r["model"] == model
     }
 
+    todo = _todo(pairs, done, n_prev, answer_ids, interview_ids,
+                 ctx.get("short_question_words") or 0)
+    if limit is not None:
+        todo = todo[:limit]
+    if use_summary:
+        _check_summaries(todo, summaries)
+
+    provenance = {"run": run, "model": model, "model_digest": chat.model_digest(),
+                  "prompt_version": version, "temperature": temperature, "seed": seed}
+    t_start = time.perf_counter()
+    for n, (pair, previous, earlier) in enumerate(todo, 1):
+        summary = summaries.get(pair["interview_id"]) if use_summary and summaries else None
+        res = chat(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": scoring_user_prompt(pair, previous, summary, study, earlier)}],
+            format=schema,
+            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx,
+                     "num_predict": max_out},
+        )
+        row = {"answer_id": pair["answer_id"], **provenance,
+               **_check_reply(res.content, answer_model, redact(pair["answer"], study), threshold)}
+        row["warnings"] = truncation_warning(res, num_ctx) + row["warnings"]
+        if row["error"] and res.output_tokens is not None and res.output_tokens >= max_out:
+            row["error"] = f"output cut at {max_out} tokens (the model was probably looping)"
+        row.update({"prompt_tokens": res.prompt_tokens, "output_tokens": res.output_tokens,
+                    "seconds": res.seconds,
+                    "created": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        append_jsonl(out_path, row)
+
+        eta = (time.perf_counter() - t_start) / n * (len(todo) - n)
+        log(f"[score run {run} {n}/{len(todo)}] {_progress(row, eta)}")
+    return len(todo)
+
+
+def _check_summaries(todo: list[tuple[dict[str, Any], Any, Any]],
+                     summaries: dict[str, str] | None) -> None:
+    missing = {p["interview_id"] for p, *_ in todo} - set(summaries or {})
+    if missing:
+        raise RuntimeError(f"no summary for {len(missing)} interviews: run `summarize` first "
+                           "(or set context.use_interview_summary: false)")
+
+
+def _progress(row: dict[str, Any], eta: float) -> str:
+    line = f"{row['answer_id']} {row['seconds'] or 0:.1f}s  ETA {eta / 60:.0f} min"
+    if row["error"]:
+        line += "  ERROR"
+    if row["warnings"]:
+        line += f"  {len(row['warnings'])} warning(s)"
+    return line
+
+
+def _todo(
+    pairs: list[dict[str, Any]],
+    done: set[str],
+    n_prev: int,
+    answer_ids: set[str] | None,
+    interview_ids: list[str] | None,
+    short_question_words: int = 0,
+) -> list[tuple[dict[str, Any], list[dict[str, Any]] | None, str | None]]:
+    """Answers still to score, each with its previous exchanges and, if its question is
+    short, the earlier question it answers (None when off)."""
     todo = []
     for iid, ps in group_by_interview(pairs).items():
         if interview_ids is not None and iid not in interview_ids:
             continue
         for i, p in enumerate(ps):
-            if p["is_filler"] or p["answer_id"] in done:
-                continue
-            if answer_ids is not None and p["answer_id"] not in answer_ids:
-                continue
-            todo.append((p, ps[max(0, i - n_prev):i] if n_prev else None))
-    if limit is not None:
-        todo = todo[:limit]
-    if use_summary:
-        missing = {p["interview_id"] for p, _ in todo} - set(summaries or {})
-        if missing:
-            raise RuntimeError(f"no summary for {len(missing)} interviews: run `summarize` first "
-                               "(or set context.use_interview_summary: false)")
+            wanted = answer_ids is None or p["answer_id"] in answer_ids
+            if wanted and not p["is_filler"] and p["answer_id"] not in done:
+                # None: the context is left out on purpose (not the start of the interview)
+                previous = ps[max(0, i - n_prev):i] if n_prev else None
+                todo.append((p, previous, earlier_question(ps, i, short_question_words)))
+    return todo
 
-    digest = chat.model_digest()
-    t_start = time.perf_counter()
-    for n, (pair, previous) in enumerate(todo, 1):
-        summary = summaries.get(pair["interview_id"]) if use_summary and summaries else None
-        res = chat(
-            [{"role": "system", "content": system},
-             {"role": "user", "content": scoring_user_prompt(pair, previous, summary, study)}],
-            format=schema,
-            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx,
-                     "num_predict": max_out},
-        )
-        row: dict[str, Any] = {
-            "answer_id": pair["answer_id"],
-            "run": run,
-            "model": model,
-            "model_digest": digest,
-            "prompt_version": version,
-            "temperature": temperature,
-            "seed": seed,
-            "codes": None,
-            "quote_match": None,
-            "warnings": truncation_warning(res, num_ctx),
-            "error": None,
-            "raw": None,
-            "prompt_tokens": res.prompt_tokens,
-            "output_tokens": res.output_tokens,
-            "seconds": res.seconds,
-            "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        }
-        try:
-            codes = answer_model.model_validate_json(res.content).model_dump()
-        except ValidationError as e:
-            row["error"] = str(e).splitlines()[0]
-            if res.output_tokens is not None and res.output_tokens >= max_out:
-                row["error"] = f"output cut at {max_out} tokens (the model was probably looping)"
-            row["raw"] = res.content  # stays local (outputs/ is gitignored)
-        else:
-            seen_answer = redact(pair["answer"], study)  # the text the model actually saw
-            row["codes"] = codes
-            row["quote_match"] = {
-                d: check_quote(c["quote"], seen_answer, threshold) for d, c in codes.items()
-            }
-            for d, c in codes.items():
-                row["warnings"] += consistency_warnings(d, c)
-                if c["quote"].strip() and not quote_found(row["quote_match"][d]):
-                    row["warnings"].append(f"{d}: quote not found in the answer")
-        append_jsonl(out_path, row)
 
-        elapsed = time.perf_counter() - t_start
-        eta = elapsed / n * (len(todo) - n)
-        log(f"[score run {run} {n}/{len(todo)}] {pair['answer_id']} "
-            f"{res.seconds or 0:.1f}s  ETA {eta / 60:.0f} min"
-            + ("  ERROR" if row["error"] else "")
-            + (f"  {len(row['warnings'])} warning(s)" if row["warnings"] else ""))
-    return len(todo)
+def _check_reply(
+    content: str, answer_model: Any, seen_answer: str, threshold: float
+) -> dict[str, Any]:
+    """Parse the model's JSON and run the checks. seen_answer = the answer as the model saw it."""
+    try:
+        codes = answer_model.model_validate_json(content).model_dump()
+    except ValidationError as e:
+        # raw stays local (outputs/ is gitignored)
+        return {"codes": None, "quote_match": None, "warnings": [],
+                "error": str(e).splitlines()[0], "raw": content}
+    quote_match = {d: check_quote(c["quote"], seen_answer, threshold) for d, c in codes.items()}
+    warnings = []
+    for d, c in codes.items():
+        warnings += consistency_warnings(d, c)
+        if c["quote"].strip() and not quote_found(quote_match[d]):
+            warnings.append(f"{d}: quote not found in the answer")
+    return {"codes": codes, "quote_match": quote_match, "warnings": warnings,
+            "error": None, "raw": None}

@@ -30,6 +30,9 @@ stability:
 context:
   previous_exchanges: 0    # 0 = only the question and the answer, else 1 or 2 previous Q/A pairs
   use_interview_summary: false
+  # 0 = off. Else, when the interviewer said this many words or less ("No worries."), the
+  # last longer question is added to the question. Only the question, no answer to copy.
+  short_question_words: 0
 
 summary:
   max_words: 150           # max length given in prompt
@@ -61,6 +64,8 @@ experiments:
     scoring: {reasoning_first: false}
   with_context: # the default before 2026-12-07: interview summary + 2 previous exchanges
     context: {previous_exchanges: 2, use_interview_summary: true}
+  earlier_question: # middle ground: the earlier question when the current one is a few words
+    context: {short_question_words: 6} # same rule as the topics extraction (topics/)
 
 validation:
   n_human_coded: 80        # ~80-100, stratified (see docs/coding_protocol.md)

@@ -13,6 +13,8 @@ import hashlib
 import re
 from typing import Any
 
+from interview_analysis.preprocessing.qa_pairs import asks_something
+
 # bump when the wording of the templates below changes (separate, so that changing the
 # scoring rules does not invalidate the summaries)
 TEMPLATE_VERSION = "v2"  # scoring
@@ -58,6 +60,41 @@ def dimension_names(study: dict[str, Any]) -> list[str]:
     return [d["name"] for d in study.get("coding_dimensions", [])]
 
 
+def _one_line(text: Any) -> str:
+    return " ".join(str(text).split())
+
+
+def _bullets(title: str, items: Any) -> list[str]:
+    """A titled list, or nothing when there are no items."""
+    return ["", f"{title}:"] + [f"- {x}" for x in items] if items else []
+
+
+def _example_lines(ex: dict[str, Any]) -> list[str]:
+    out = [
+        "",
+        "Example:",
+        f'- Question: "{ex["question"]}"',
+        f'- Answer: "{ex["answer"]}"',
+        f'- Coding: score {ex["score"]}, {ex["status"]}, quote "{ex.get("quote", "")}"',
+    ]
+    if ex.get("why"):
+        out.append(f"- Why: {_one_line(ex['why'])}")
+    return out
+
+
+def _dimension_lines(
+    d: dict[str, Any], default_levels: dict[Any, Any], examples: bool = True
+) -> list[str]:
+    levels = d.get("levels") or default_levels
+    out = ["", f"### {d['name']}", "", f"Definition: {_one_line(d.get('definition', 'TODO'))}"]
+    out += _bullets("Counts", d.get("includes"))
+    out += _bullets("Does not count", d.get("excludes"))
+    out += _bullets("Score levels", [f"{k}: {v}" for k, v in levels.items()])
+    for ex in (d.get("examples") or []) if examples else []:
+        out += _example_lines(ex)
+    return out
+
+
 def render_codebook(
     study: dict[str, Any], statuses: list[str] | None = None, examples: bool = True
 ) -> str:
@@ -70,24 +107,7 @@ def render_codebook(
     out = ["### Status (for each dimension)", ""]
     out += [f"- **{s}**: {STATUS_DEFINITIONS.get(s, '')}" for s in statuses]
     for d in study.get("coding_dimensions", []):
-        out += ["", f"### {d['name']}", "", f"Definition: {' '.join(str(d.get('definition', 'TODO')).split())}"]
-        if d.get("includes"):
-            out += ["", "Counts:"] + [f"- {x}" for x in d["includes"]]
-        if d.get("excludes"):
-            out += ["", "Does not count:"] + [f"- {x}" for x in d["excludes"]]
-        levels = d.get("levels") or default_levels
-        if levels:
-            out += ["", "Score levels:"] + [f"- {k}: {v}" for k, v in levels.items()]
-        for ex in (d.get("examples") or []) if examples else []:
-            out += [
-                "",
-                "Example:",
-                f'- Question: "{ex["question"]}"',
-                f'- Answer: "{ex["answer"]}"',
-                f'- Coding: score {ex["score"]}, {ex["status"]}, quote "{ex.get("quote", "")}"',
-            ]
-            if ex.get("why"):
-                out.append(f"- Why: {' '.join(str(ex['why']).split())}")
+        out += _dimension_lines(d, default_levels, examples)
     return "\n".join(out)
 
 
@@ -141,13 +161,39 @@ ANSWER TO CODE:
 Participant: {answer}"""
 
 
+# An interviewer turn this short that is not a question ("No worries.", "At the end.") is not
+# the real question: the participant is still answering an earlier one. Same idea as topics/,
+# but a short question ("And how did you feel?") is a real question and keeps it alone.
+EARLIER_QUESTION_NOTE = ("\n(Only a short prompt to go on. The question the participant is "
+                         'still answering was: "{question}")')
+
+
+def earlier_question(answers: list[dict[str, Any]], i: int, max_words: int) -> str | None:
+    """If the question of answers[i] is short (max_words or less) and doesn't ask anything,
+    the last longer question before it."""
+    question = answers[i]["question"]
+    if not max_words or len(question.split()) > max_words or asks_something(question):
+        return None
+    for p in reversed(answers[:i]):
+        if len(p["question"].split()) > max_words:
+            return p["question"]
+    return None
+
+
 def scoring_user_prompt(
     pair: dict[str, Any],
     previous: list[dict[str, Any]] | None,
     summary: str | None,
     study: dict[str, Any],
+    earlier: str | None = None,
 ) -> str:
-    """previous / summary = None: not given to the model (not the same as the start of the interview)."""
+    """previous / summary = None: not given to the model (not the same as the start of the interview).
+
+    earlier: the question the participant is still answering, when the current one is short.
+    """
+    question = redact(pair["question"], study) or "(nothing)"
+    if earlier:
+        question += EARLIER_QUESTION_NOTE.format(question=redact(earlier, study))
     prev = "\n".join(
         f"Interviewer: {redact(p['question'], study) or '(nothing)'}\n"
         f"Participant: {redact(p['answer'], study)}"
@@ -156,7 +202,7 @@ def scoring_user_prompt(
     return SCORING_USER_TEMPLATE.format(
         summary=summary or "(not given)",
         previous=prev or ("(not given)" if previous is None else "(none, this is the start of the interview)"),
-        question=redact(pair["question"], study) or "(nothing)",
+        question=question,
         answer=redact(pair["answer"], study),
     )
 
@@ -166,6 +212,8 @@ def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> st
     # the JSON field order is not in the prompt text, so it is added here, only when it
     # is not the default (the versions of the runs made before this switch stay the same)
     order = [] if llm_cfg.get("scoring", {}).get("reasoning_first", True) else ["score_first"]
+    short = ctx.get("short_question_words") or 0  # same idea: only when it is on
+    earlier = [EARLIER_QUESTION_NOTE, f"short_question_words={short}", "not_a_question"] if short else []
     return _hash(
         TEMPLATE_VERSION,
         scoring_system_prompt(study, llm_cfg),
@@ -174,6 +222,7 @@ def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> st
         str(ctx.get("use_interview_summary")),
         str(study.get("blind")),
         *order,
+        *earlier,
     )
 
 

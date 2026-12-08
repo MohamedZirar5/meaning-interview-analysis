@@ -26,16 +26,44 @@ def outputs_root() -> Path:
     return Path(os.environ.get("INTERVIEW_OUTPUTS_ROOT", REPO_ROOT / "outputs"))
 
 
+def inside_repo(path: str | Path, suffixes: tuple[str, ...] | None = None) -> Path:
+    """Check a path given on the command line: it has to stay inside the repo.
+
+    ".." is removed but symlinks are not followed, so data/ can still be a link to the
+    lab's folder. suffixes: allowed file extensions, None for any (e.g. a folder).
+    """
+    repo = os.path.abspath(REPO_ROOT)
+    full = os.path.normpath(os.path.abspath(path))
+    if not full.startswith(repo + os.sep):
+        raise ValueError(f"{full}: has to be inside the repo ({repo})")
+    if suffixes is not None and os.path.splitext(full)[1] not in suffixes:
+        raise ValueError(f"{full}: has to be a {' or '.join(suffixes)} file")
+    return Path(full)
+
+
 def _read_yaml(path: Path) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
-def load_study(name_or_path: str | Path) -> dict[str, Any]:
-    """Load configs/studies/<name>.yaml (or a yaml path) as a plain dict."""
-    path = Path(name_or_path)
-    if path.suffix not in (".yaml", ".yml"):
-        path = CONFIG_DIR / "studies" / f"{name_or_path}.yaml"
+def _pick_config(folder: Path, name: str | Path) -> Path:
+    """The yaml file of `folder` called `name` (with or without .yaml, or as a path to it).
+
+    Only files that are really in the folder can be picked, so a name from the command
+    line can't make us open anything else.
+    """
+    available = {p.stem: p for p in sorted(folder.glob("*.yaml"))}
+    stem, parent = Path(name).stem, Path(name).parent
+    if parent != Path(".") and os.path.abspath(parent) != os.path.abspath(folder):
+        raise ValueError(f"{name}: configs are read from {folder} only")
+    if stem not in available or Path(name).suffix not in ("", ".yaml"):
+        raise ValueError(f"no config '{name}' in {folder}, available: {sorted(available)}")
+    return available[stem]
+
+
+def load_study(name: str | Path) -> dict[str, Any]:
+    """Load configs/studies/<name>.yaml as a plain dict."""
+    path = _pick_config(CONFIG_DIR / "studies", name)
     cfg = _read_yaml(path)
     for key in ("name", "data_dir", "conditions"):
         if key not in cfg:
@@ -43,8 +71,9 @@ def load_study(name_or_path: str | Path) -> dict[str, Any]:
     return cfg
 
 
-def load_llm_config(path: str | Path | None = None) -> dict[str, Any]:
-    return _read_yaml(Path(path) if path else CONFIG_DIR / "llm.yaml")
+def load_llm_config(name: str | Path | None = None) -> dict[str, Any]:
+    """Load configs/<name>.yaml (default configs/llm.yaml)."""
+    return _read_yaml(_pick_config(CONFIG_DIR, name or "llm"))
 
 
 def with_experiment(llm_cfg: dict[str, Any], name: str | None) -> dict[str, Any]:

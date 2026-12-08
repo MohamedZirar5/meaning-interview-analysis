@@ -59,7 +59,7 @@ python -m interview_analysis.llm_coding codebook  --study sync_async > codebook.
 
 `review` writes one HTML page for the pilot interviews (`pilot_interviews` in the study config), or for the ones given with `--interview`. `summarize` and `score` take `--pilot` to run only on them. The study config also has a few `check_interviews` from other participants: leave them alone while tuning, and run `--check` once at the end to see if the prompt still works on new people. Every model and prompt version that scored them is shown side by side. At the top there are counts per variant and per interview, then you can filter by dimension and show only the answers where the variants disagree or where something was found. Questions and answers are shown as the model saw them, with the removed words. This is what we use to tune the prompt. It contains interview text, so it stays local.
 
-`score --experiment <name>` runs one of the prompt experiments of `configs/llm.yaml` (`zero_shot`: the codebook without its examples, `score_first`: the score written before the reasoning, `with_context`: the summary and 2 previous exchanges given again). The first two test ideas of the LLM lecture, few-shot learning and chain of thought, against the normal prompt, and [notebooks/05_mohamed_prompt-ablation.ipynb](notebooks/05_mohamed_prompt-ablation.ipynb) compares them.
+`score --experiment <name>` runs one of the prompt experiments of `configs/llm.yaml` (`zero_shot`: the codebook without its examples, `score_first`: the score written before the reasoning, `with_context`: the summary and 2 previous exchanges given again, `earlier_question`: when the interviewer only said a few words that are not a question, like "No worries.", the earlier question is added). The first two test ideas of the LLM lecture, few-shot learning and chain of thought, against the normal prompt, and [notebooks/05_mohamed_prompt-ablation.ipynb](notebooks/05_mohamed_prompt-ablation.ipynb) compares them.
 
 `codebook` prints the coding protocol. The humans get the exact same text as the model.
 
@@ -73,6 +73,9 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 
 | Step | Who | Where (planned) | Status |
 |---|---|---|---|
+| Speaker role correction (SPEAKER_00 is the participant in only 41/78 interviews) | Christophe | `preprocessing/speakers.py` | done (in review) |
+| Linguistic features: latency, question/answer types | Christophe | `features/linguistic.py`, `preprocessing/turns.py` | explored: confirmation questions get faster answers (both studies), no condition effect |
+| LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | explored: order-corrected decoding at chance, positive control (session order) 84% |
 | Question/answer pairs | Mohamed | `preprocessing/qa_pairs.py` | done |
 | Pipeline: summaries, scoring, quote and consistency checks | Ema | `llm_coding/` | in progress |
 | Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | in progress (draft) |
