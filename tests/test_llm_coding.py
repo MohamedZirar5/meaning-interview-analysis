@@ -466,3 +466,34 @@ def test_a_short_question_gets_the_earlier_one():
     assert "still answering was" in user
     assert "floating at some point" in user
     assert "A bit." not in user  # only the question, not the earlier answer
+
+
+def test_topics_become_dimensions_the_scoring_can_use(tmp_path, pairs):
+    """The hand-off: frozen topics (topics dimensions) -> coding_dimensions -> score."""
+    from interview_analysis.topics.name import to_dimensions
+
+    topic = {"definition": "The body feels light.", "include_if": ["feeling light"],
+             "exclude_if": ["objects that float"]}
+    dims, _ = to_dimensions([{"topic_id": "t02", "name": "Sensation of Floating", **topic},
+                             {"topic_id": "t08", "name": "Increased Relaxation", **topic}])
+    study = {**STUDY, "coding_dimensions": dims}
+    assert dimension_names(study) == ["sensation_of_floating", "increased_relaxation"]
+    assert "### sensation_of_floating" in scoring_system_prompt(study, LLM)
+
+    class TwoDimChat(FakeChat):
+        def __call__(self, messages, *, format=None, options=None):
+            code = {"quote": "", "rationale": "x", "status": "absent", "score": 0}
+            return ChatResult(json.dumps({d["name"]: code for d in dims}), 100, 50, 0.1)
+
+    n = score_answers(pairs, study, LLM, TwoDimChat(), tmp_path / "s.jsonl", {},
+                      log=lambda _: None)
+    assert n == 2
+    assert set(read_jsonl(tmp_path / "s.jsonl")[0]["codes"]) == set(dimension_names(study))
+
+
+def test_too_many_dimensions_stop_before_the_run(tmp_path, pairs):
+    many = [{"name": f"topic_{i}", "definition": "d"} for i in range(163)]
+    with pytest.raises(ValueError, match="163 dimensions"):
+        score_answers(pairs, {**STUDY, "coding_dimensions": many}, LLM, FakeChat(),
+                      tmp_path / "s.jsonl", {}, log=lambda _: None)
+

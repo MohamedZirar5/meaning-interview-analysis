@@ -34,6 +34,20 @@ from interview_analysis.llm_coding.schema import (
 )
 from interview_analysis.llm_coding.summarize import group_by_interview
 
+# output tokens one dimension costs (quote, rationale, status, score): median 45, 95th
+# percentile 67 with qwen2.5:7b on 156 answers (notebooks/05_mohamed_prompt-ablation.ipynb)
+TOKENS_PER_DIMENSION = 70
+
+
+def check_output_budget(n_dims: int, max_out: int) -> None:
+    """Stop before a run where every answer would be cut at max_output_tokens."""
+    needed = n_dims * TOKENS_PER_DIMENSION
+    if needed > max_out:
+        raise ValueError(
+            f"{n_dims} dimensions need about {needed} output tokens per answer, more than "
+            f"scoring.max_output_tokens ({max_out}): every answer would be cut. Keep fewer "
+            f"dimensions (each one also needs human coding), or raise max_output_tokens.")
+
 
 def run_settings(llm_cfg: dict[str, Any], run: int) -> tuple[float, int]:
     """Run 0 = main deterministic run; runs 1..n = stability runs (other seed, temperature)."""
@@ -71,6 +85,7 @@ def score_answers(
     temperature, seed = run_settings(llm_cfg, run)
     num_ctx = scoring.get("num_ctx", 8192)
     max_out = scoring.get("max_output_tokens", 1500)
+    check_output_budget(len(dims), max_out)
     n_prev = ctx.get("previous_exchanges", 2)
     use_summary = ctx.get("use_interview_summary", True)
     threshold = scoring.get("fuzzy_quote_threshold", 0.9)

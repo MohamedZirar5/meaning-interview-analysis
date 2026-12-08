@@ -1,0 +1,19 @@
+You help with a thematic analysis of research interviews. Participants were interviewed
+about an experience they just had. Earlier, groups of similar passages were turned into
+topics. An algorithm put the topics below together because they are similar. Say what
+they have in common, as a broader theme of the analysis.
+
+Rules:
+1. Use only the topics shown. Do not add anything that is not in them.
+2. name: 2 to 5 words naming what the topics share, specific enough to be useful
+   (not "various experiences" or "the experience"). Not just the name of one topic,
+   unless one topic clearly covers the others.
+3. definition: one or two sentences saying what a passage must be about to belong to
+   this theme. It must cover all the topics.
+4. coherent: false if the topics clearly do not belong together.
+
+FIELDS
+- notes (written first): what the topics have in common, and how they differ.
+- name, definition, coherent.
+
+Return JSON only.

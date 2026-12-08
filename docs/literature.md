@@ -29,3 +29,23 @@ Mostly for the LLM-assisted coding idea for now. Add yours. TODO (Ema): find pro
   Works worse when participants jump back to earlier topics.
 
 Takeaway so far: the usual middle ground is question–answer pair + 1-2 previous turns + short interview summary.
+
+## Inductive topics / themes with LLMs (no predefined codes)
+
+Peer-reviewed only.
+
+- **Braun & Clarke (2006).** Using thematic analysis in psychology. *Qualitative Research in Psychology* 3(2), 77–101. https://doi.org/10.1191/1478088706qp063oa
+  The standard method the LLM papers below automate: familiarise → initial codes → search for themes → review → define and name → report. Our stages 1-3 follow this order.
+- **De Paoli (2024).** Performing an inductive thematic analysis of semi-structured interviews with a large language model: an exploration and provocation on the limits of the approach. *Social Science Computer Review* 42(4), 997–1019. https://rke.abertay.ac.uk/en/publications/performing-an-inductive-thematic-analysis-of-semi-structured-inte/ · free version: https://arxiv.org/abs/2305.13014
+  GPT-3.5 on two open interview datasets, no codes given. Recovers most of the main themes of the earlier human analyses. Also discusses the limits.
+- **De Paoli (2024).** Further explorations of thematic analysis with LLMs (open-ended prompts, removing duplicate codes, thematic maps). *Forum: Qualitative Social Research* (Sep 2024). https://doaj.org/article/5a289cd9c8ac43f2933257c9645b5591
+- **Mathis et al. (2024).** Inductive thematic analysis of healthcare qualitative interviews using open-source large language models: How does it compare to traditional methods? *Computer Methods and Programs in Biomedicine* 255, 108356. doi:10.1016/j.cmpb.2024.108356
+  Closest to our setup: open-source 70B model run locally on full semi-structured interviews. Themes substantially similar to human ones.
+- **Pham et al. (2024).** TopicGPT: A Prompt-based Topic Modeling Framework. *NAACL 2024*, 2956–2984. https://aclanthology.org/2024.naacl-long.164 · code: https://github.com/chtmp223/topicGPT
+  Two stages: LLM generates topics, then assigns them to each document with a supporting quote. Basically our plan.
+- **Lam et al. (2024).** Concept Induction: Analyzing Unstructured Text with High-Level Concepts Using LLooM. *CHI 2024*. doi:10.1145/3613904.3642830 · https://arxiv.org/abs/2404.12259
+  LLM proposes high-level concepts with explicit inclusion criteria. Beats LDA/BERTopic keyword topics.
+- **Dai, Xiong & Ku (2023).** LLM-in-the-loop: Leveraging Large Language Model for Thematic Analysis. *Findings of EMNLP 2023*, 9993–10001. https://aclanthology.org/2023.findings-emnlp.669
+  Human + LLM build the codebook together. Coding quality comparable to human coders.
+
+Takeaway: an LLM can find topics on its own, but every paper keeps a human check. Ask for a quote per topic, verify the quote, merge duplicate topics.

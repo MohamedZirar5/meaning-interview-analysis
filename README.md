@@ -83,6 +83,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | Prompt experiments: few-shot, chain of thought, context | Mohamed | `notebooks/05_mohamed_prompt-ablation.ipynb` | round 1 done (context now off), automatic checks only until the dimensions are frozen |
 | Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
 | Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
+| Inductive topic exploration with the LLM (no fixed topics: units per answer → clusters → named topics → themes) | Ema | `topics/`, `notebooks/04_ema_topic-exploration.ipynb` | in progress: full run done (2,731 answers, 163 topic candidates in 26 themes), team review to freeze them |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 
 Please update this table in your PRs.
@@ -96,6 +97,7 @@ notebooks/      explorations (one person, one idea per notebook)
 src/interview_analysis/
     preprocessing/   speaker turns, roles, cleaning, question/answer pairs
     llm_coding/      summaries, scoring, review page, codebook
+    topics/          inductive topics: units per answer, clusters, named topics, themes
     features/        embeddings, linguistic features, participant baseline
     analysis/        mixed models, per-question, topics, predictive
     knowledge_graph/ enrichment of the existing KG
