@@ -54,7 +54,12 @@ import json
 import pathlib
 from collections import defaultdict
 
-from interview_analysis.config import load_llm_config, load_study, study_outputs_dir
+from interview_analysis.config import (
+    load_llm_config,
+    load_study,
+    match_interview_ids,
+    study_outputs_dir,
+)
 from interview_analysis.llm_coding.io import read_jsonl
 from interview_analysis.topics import check_topics, cluster, extract, name, review, validate
 
@@ -168,7 +173,7 @@ def cmd_dimensions(args, study, llm_cfg, out):
 
 def cmd_validation_sheet(args, study, llm_cfg, out):
     pairs = load_pairs(out)
-    pilot = study.get("pilot_interviews") or []
+    pilot = match_interview_ids(study.get("pilot_interviews") or [], pairs)
     sample = validate.sample_answers(load_rows(args, study, llm_cfg, out), pairs, args.n or 30,
                                      exclude_interviews=pilot)
     folder = out / "topics" / "validation"

@@ -93,6 +93,21 @@ def with_experiment(llm_cfg: dict[str, Any], name: str | None) -> dict[str, Any]
     return merge(llm_cfg, experiments[name])
 
 
+def match_interview_ids(ids: list[str], pairs: list[dict[str, Any]]) -> list[str]:
+    """The interview ids of the study yaml, spelled as in the data.
+
+    The ids come from the file names, which are not written the same on every machine
+    (VM05-1-Sync on one, VM05-1-sync on another), so the case is ignored. An id that matches
+    nothing stops the command, else a typo would silently select (or leave out) nothing.
+    """
+    known = {p["interview_id"].lower(): p["interview_id"] for p in pairs}
+    unknown = [i for i in ids if i.lower() not in known]
+    if unknown:
+        example = min(known.values()) if known else "run prepare first"
+        raise SystemExit(f"not in the data: {unknown} (e.g. {example})")
+    return [known[i.lower()] for i in ids]
+
+
 def study_data_dir(study: dict[str, Any]) -> Path:
     return data_root() / study["data_dir"]
 

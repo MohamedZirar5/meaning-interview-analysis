@@ -22,6 +22,7 @@ from interview_analysis.config import (
     inside_repo,
     load_llm_config,
     load_study,
+    match_interview_ids,
     study_data_dir,
     study_outputs_dir,
     with_experiment,
@@ -96,15 +97,6 @@ def _pilot(study, check: bool = False) -> list[str]:
     return ids
 
 
-def _check_known(ids, pairs) -> None:
-    """Stop on an id that is not in the data, else a typo silently selects nothing."""
-    known = {p["interview_id"] for p in pairs}
-    unknown = [i for i in ids if i not in known]
-    if unknown:
-        raise SystemExit(f"not in the data: {unknown} (ids are case-sensitive, "
-                         f"e.g. {min(known) if known else 'run prepare first'})")
-
-
 def _interview_ids(args, pairs, study) -> list[str] | None:
     if args.limit_interviews and not (args.pilot or args.check or args.interview):
         return sorted({p["interview_id"] for p in pairs})[: args.limit_interviews]
@@ -114,8 +106,7 @@ def _interview_ids(args, pairs, study) -> list[str] | None:
         ids = args.interview
     else:
         return None
-    _check_known(ids, pairs)
-    return ids
+    return match_interview_ids(ids, pairs)
 
 
 def cmd_summarize(args, study, llm_cfg) -> None:
@@ -158,10 +149,11 @@ def cmd_review(args, study, llm_cfg) -> None:
     else:
         ids, name = _pilot(study, args.check), "check" if args.check else "pilot"
     all_pairs = _pairs(study)
-    _check_known(ids, all_pairs)
+    ids = match_interview_ids(ids, all_pairs)
     interviews = {i: [p for p in all_pairs if p["interview_id"] == i] for i in ids}
     answer_ids = {p["answer_id"] for ps in interviews.values() for p in ps}
-    variants, rows = collect(read_jsonl(_paths(study)["scores"]), answer_ids, args.model)
+    dims = dimension_names(study)
+    variants, rows = collect(read_jsonl(_paths(study)["scores"]), answer_ids, args.model, dims)
     if not variants:
         raise SystemExit("none of these interviews has been scored yet")
     scored = {a for r in rows.values() for a in r}
@@ -169,7 +161,6 @@ def cmd_review(args, study, llm_cfg) -> None:
     summaries = [s for s in read_jsonl(_paths(study)["summaries"])
                  if s["interview_id"] in interviews
                  and (not args.model or s["model"] in args.model)]
-    dims = dimension_names(study)
     out = study_outputs_dir(study) / "review" / f"{name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(review_html(name, interviews, summaries, variants, rows, dims, study, names),

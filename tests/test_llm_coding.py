@@ -109,9 +109,9 @@ class FakeChat:
         codes = {d: {"quote": "", "rationale": "not mentioned", "status": "absent", "score": 0}
                  for d in dimension_names(STUDY)}
         if "Participant: Yes, a bit" in user:
-            codes["bodily_dissolution"] = {"quote": "Yes, a bit, for a few seconds",
-                                           "rationale": "confirms the question",
-                                           "status": "lived", "score": 2}
+            codes["sensation_of_body_disconnection"] = {"quote": "Yes, a bit, for a few seconds",
+                                                        "rationale": "confirms the question",
+                                                        "status": "lived", "score": 2}
         return ChatResult(json.dumps(codes), 500, 50, 0.1)
 
 
@@ -245,8 +245,8 @@ def test_pipeline_end_to_end(tmp_path, pairs):
     rows = read_jsonl(scores_path)
     assert [r["answer_id"] for r in rows] == ["VM99-1-Sync#000", "VM99-1-Sync#001"]
     r = rows[1]
-    assert r["codes"]["bodily_dissolution"]["score"] == 2
-    assert r["quote_match"]["bodily_dissolution"] == "exact"
+    assert r["codes"]["sensation_of_body_disconnection"]["score"] == 2
+    assert r["quote_match"]["sensation_of_body_disconnection"] == "exact"
     assert r["warnings"] == []
     assert r["error"] is None
     assert r["model_digest"] == "sha256:fake"
@@ -273,8 +273,8 @@ def test_review_two_models(tmp_path, pairs):
             res = super().__call__(messages, format=format, options=options)
             if format is not None and "CODE:\nParticipant: It was calm" in messages[-1]["content"]:
                 codes = json.loads(res.content)
-                codes["calm"] = {"quote": "It was calm", "rationale": "calm",
-                                 "status": "lived", "score": 2}
+                codes["increased_relaxation"] = {"quote": "It was calm", "rationale": "calm",
+                                                 "status": "lived", "score": 2}
                 res.content = json.dumps(codes)
             return res
 
@@ -285,17 +285,21 @@ def test_review_two_models(tmp_path, pairs):
 
     variants, rows = collect(read_jsonl(scores), {p["answer_id"] for p in pairs})
     assert [v[0] for v in variants] == ["fake-model", "other-model"]
+    # a run with an older codebook (other dimensions) has no column on the page
+    assert collect(read_jsonl(scores), {p["answer_id"] for p in pairs},
+                   dims=["sensation_of_floating"])[0] == variants
+    assert collect(read_jsonl(scores), {p["answer_id"] for p in pairs}, dims=["calm"])[0] == []
     dims = dimension_names(STUDY)
     stats = stats_text(variants, rows, dims)
-    assert "calm: 1/2 same score" in stats
-    assert "floating: 2/2 same score" in stats
+    assert "increased_relaxation: 1/2 same score" in stats
+    assert "sensation_of_floating: 2/2 same score" in stats
     page = review_html("VM99-1-Sync", {"VM99-1-Sync": pairs}, [], variants, rows, dims, STUDY)
     assert "Did it ever feel like you were outside of it?" in page
-    assert page.count('class="disagree') == 1  # only calm on the first answer
-    assert page.count('class="found"') == 1  # bodily_dissolution, both models agree
+    assert page.count('class="disagree') == 1  # only increased_relaxation on the first answer
+    assert page.count('class="found"') == 1  # body disconnection, both models agree
     assert "filler, not scored" in page
     assert "[...] phase" in page and "<details>" in page  # redacted text, original folded
-    assert 'id="dim"' in page and 'data-dim="calm"' in page
+    assert 'id="dim"' in page and 'data-dim="increased_relaxation"' in page
 
     # a second interview nobody scored: listed in the index, cells "not scored"
     other = [{**p, "interview_id": "VM99-2-Async", "answer_id": p["answer_id"].replace("1-Sync", "2-Async")}
@@ -340,12 +344,13 @@ def test_pilot_and_check_sets_do_not_overlap():
     assert participants(STUDY["pilot_interviews"]).isdisjoint(participants(STUDY["check_interviews"]))
 
 
-def test_unknown_interview_ids_stop_the_command(pairs):
-    from interview_analysis.llm_coding.__main__ import _check_known
+def test_interview_ids_ignore_case_but_stop_on_a_typo(pairs):
+    from interview_analysis.config import match_interview_ids
 
-    _check_known(["VM99-1-Sync"], pairs)
-    with pytest.raises(SystemExit, match="case-sensitive"):
-        _check_known(["VM99-1-sync"], pairs)  # lowercase: matches nothing
+    # the file names are VM05-1-Sync on one machine, VM05-1-sync on another
+    assert match_interview_ids(["VM99-1-sync"], pairs) == ["VM99-1-Sync"]
+    with pytest.raises(SystemExit, match="not in the data"):
+        match_interview_ids(["VM98-1-Sync"], pairs)
 
 
 
@@ -397,9 +402,9 @@ def test_experiments_change_only_what_they_say():
 
 def test_field_order_of_the_schema():
     dims = dimension_names(STUDY)
-    first = ollama_schema(build_answer_model(dims))["properties"]["calm"]["properties"]
+    first = ollama_schema(build_answer_model(dims))["properties"]["increased_relaxation"]["properties"]
     assert list(first) == ["quote", "rationale", "status", "score"]
-    last = ollama_schema(build_answer_model(dims, reasoning_first=False))["properties"]["calm"]
+    last = ollama_schema(build_answer_model(dims, reasoning_first=False))["properties"]["increased_relaxation"]
     assert list(last["properties"]) == ["status", "score", "quote", "rationale"]
 
 
@@ -414,7 +419,7 @@ def test_score_first_experiment_runs_and_is_labelled(tmp_path, pairs):
         cfg = with_experiment(LLM, name)
         assert score_answers(pairs, STUDY, cfg, chat, scores, {"VM99-1-Sync": "s"},
                              log=lambda _: None) == 2
-    props = chat.calls[-1]["format"]["properties"]["calm"]["properties"]
+    props = chat.calls[-1]["format"]["properties"]["increased_relaxation"]["properties"]
     assert next(iter(props)) == "status"  # the last run asked for the score first
 
     names = {scoring_prompt_version(STUDY, with_experiment(LLM, n)): n or "baseline"

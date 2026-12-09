@@ -28,8 +28,13 @@ def collect(
     score_rows: list[dict[str, Any]],
     answer_ids: set[str],
     models: list[str] | None = None,
+    dims: list[str] | None = None,
 ) -> tuple[list[Variant], dict[Variant, dict[str, dict[str, Any]]]]:
-    """Variants that scored these answers (oldest first) and their rows by answer_id."""
+    """Variants that scored these answers (oldest first) and their rows by answer_id.
+
+    With dims, a variant scored with other dimensions (an older codebook) is left out: its
+    scores don't fit in these columns.
+    """
     by_variant: dict[Variant, dict[str, dict[str, Any]]] = defaultdict(dict)
     first_seen: dict[Variant, str] = {}
     for r in score_rows:
@@ -38,6 +43,10 @@ def collect(
         v = (r["model"], r["prompt_version"], r["run"])
         by_variant[v][r["answer_id"]] = r  # latest row wins
         first_seen.setdefault(v, r["created"])
+    if dims:
+        by_variant = defaultdict(dict, {
+            v: rs for v, rs in by_variant.items()
+            if all(set(dims) <= set(r["codes"]) for r in rs.values() if r["codes"])})
     variants = sorted(by_variant, key=lambda v: first_seen[v])
     return variants, dict(by_variant)
 
