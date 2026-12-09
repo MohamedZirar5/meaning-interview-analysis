@@ -19,6 +19,21 @@ Mostly for the LLM-assisted coding idea for now. Add yours. TODO (Ema): find pro
   Interview data. Agreement drops as the coding scheme gets more complex. LLM more consistent with itself than humans with each other.
 - QualiGPT: κ = 0.46 (TODO: add the full reference)
 
+## Human validation: agreement between coders
+
+The procedure of notebook 04 (practice round together, then each codes the same sample alone, agreement, consensus) is the usual intercoder reliability procedure of content analysis.
+
+- **O'Connor & Joffe (2020).** Intercoder Reliability in Qualitative Research: Debates and Practical Guidelines. *International Journal of Qualitative Methods* 19. https://doi.org/10.1177/1609406919899220
+  Practical guide: codebook, coders trained on a few examples, independent coding of the same subset, agreement, then disagreements resolved together. Enough to cite for our procedure.
+- **Krippendorff (2018).** *Content Analysis: An Introduction to Its Methodology* (4th ed.). Sage.
+  The classic book on content analysis and coder reliability, if we want a book.
+- **Cohen (1960).** A Coefficient of Agreement for Nominal Scales. *Educational and Psychological Measurement* 20(1), 37–46. https://doi.org/10.1177/001316446002000104
+  Cohen's kappa: agreement corrected for chance.
+- **Cohen (1968).** Weighted kappa: Nominal scale agreement with provision for scaled disagreement or partial credit. *Psychological Bulletin* 70(4), 213–220. https://doi.org/10.1037/h0026256
+  Weighted kappa: a 1-point gap counts less than a 4-point gap. We use it on the 0-4 score.
+- **Landis & Koch (1977).** The Measurement of Observer Agreement for Categorical Data. *Biometrics* 33(1), 159–174. https://doi.org/10.2307/2529310
+  Scale to read kappa: 0.61-0.80 "substantial". Our threshold of 0.6 is the start of it.
+
 ## Context: whole transcript vs segments
 
 - **Harnessing ChatGPT for Thematic Analysis: Are We Ready?** https://arxiv.org/abs/2310.14545
