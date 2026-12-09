@@ -78,11 +78,11 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | LASSO / Random Forest to find salient features | Christophe | `analysis/predictive.py` | explored: order-corrected decoding at chance, positive control (session order) 84% |
 | Question/answer pairs | Mohamed | `preprocessing/qa_pairs.py` | done |
 | Pipeline: summaries, scoring, quote and consistency checks | Ema | `llm_coding/` | in progress |
-| Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | in progress (draft) |
-| Prompt tuning on pilot interviews | everyone | `llm_coding review` | in progress, review page ready, waits for the dimensions and the pilot list |
-| Prompt experiments: few-shot, chain of thought, context | Mohamed | `notebooks/05_mohamed_prompt-ablation.ipynb` | round 1 done (context now off), automatic checks only until the dimensions are frozen |
-| Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
-| Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
+| Coding dimensions and codebook | Ema + everyone | `configs/studies/sync_async.yaml` | done: 7 of Ema's topics (her definitions), our examples on 3 of them |
+| Prompt tuning on pilot interviews | everyone | `llm_coding review` | done: full run on the 7 dimensions with qwen2.5:7b (2,880 answers) |
+| Prompt experiments: few-shot, chain of thought, context | Mohamed | `notebooks/05_mohamed_prompt-ablation.ipynb` | done on the 4 draft dimensions: context off, few-shot and quote first kept |
+| Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | sheets ready (80 answers, 3 coders), waits for the hand coding |
+| Condition comparison on the LLM scores | Mohamed | `notebooks/06_mohamed_condition-comparison.ipynb` | done, provisional until the validation: no Sync/Async difference on any dimension, an order effect on recognising yourself in the image |
 | Inductive topic exploration with the LLM (no fixed topics: units per answer → clusters → named topics → themes) | Ema | `topics/`, `notebooks/04_ema_topic-exploration.ipynb` | in progress: full run done (2,731 answers, 163 topic candidates in 26 themes), team review to freeze them |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 
