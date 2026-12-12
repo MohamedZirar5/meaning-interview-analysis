@@ -67,6 +67,19 @@ Outputs go to `outputs/<study>/` (gitignored). Every stage skips what is already
 
 The prompt is tuned on a few pilot interviews (listed once in the study config, the validation notebook reads the same list), then frozen. After that two of us code a sample of answers by hand, blind, from the other interviews, and we only keep the dimensions where the model agrees with us about as well as we agree with each other ([notebooks/04_mohamed_llm-validation.ipynb](notebooks/04_mohamed_llm-validation.ipynb)).
 
+## Spontaneous or elicited topics
+
+Some topics come up because the interviewer asked about them, others because the participant brought them up. [notebooks/06_christophe_theme-dynamics.ipynb](notebooks/06_christophe_theme-dynamics.ipynb) tells them apart, topic by topic, on the topics of the inductive exploration:
+
+```bash
+python scripts/classify_topics.py --study sync_async --topics outputs/sync_async/topics/topics_ema.csv  # topics of each answer
+python scripts/judge_themes.py    --study sync_async --topics outputs/sync_async/topics/topics_ema.csv --judge-variant strict  # topics each question solicits
+```
+
+A local LLM lists the topics each answer talks about, then, as a judge, the topics each question asks about. A mention is *elicited* when its question solicits the topic, *spontaneous* otherwise. Checked by hand on 60 pairs, the first judge prompt over-detects solicitations and the strict one misses some, so the notebook runs both and reports a lower and an upper estimate. For each topic it gives its spontaneity, its coverage (share of participants mentioning it), and a Gaussian mixture of the topic profiles (exploratory). On Sync/Async, the bodily sensations the protocol targets are the most elicited topics, while what participants bring up on their own is mostly affective and metacognitive (fear, difficulty putting it into words, feeling present).
+
+On a laptop CPU the two scripts would take about two days, on one GPU about 3 h: [scripts/izar/](scripts/izar/README.md) has the jobs for the EPFL Izar cluster (same local models through Ollama, nothing goes to an external API). Another corpus only needs its question/answer pairs (`prepare`) and a topic list; the notebook explains how.
+
 ## Status
 
 Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`, reviewed)
@@ -84,6 +97,7 @@ Status: `idea` → `in progress` → `explored` (notebook) → `done` (in `src/`
 | Human validation | Mohamed + everyone for the coding | `notebooks/04_mohamed_llm-validation.ipynb` | explored, notebook ready, waits for the frozen prompt |
 | Condition comparison on the LLM scores | Mohamed | `analysis/mixed_models.py` | idea |
 | Inductive topic exploration with the LLM (no fixed topics: units per answer → clusters → named topics → themes) | Ema | `topics/`, `notebooks/04_ema_topic-exploration.ipynb` | in progress: full run done (2,731 answers, 163 topic candidates in 26 themes), team review to freeze them |
+| Spontaneous vs elicited topics (LLM classification of the answers into the topics, LLM judge of the questions, Gaussian mixture of topic profiles) | Christophe | `analysis/theme_dynamics.py`, `scripts/`, `notebooks/06_christophe_theme-dynamics.ipynb` | explored: 45 topics, judges checked by hand (κ = 0.33 and 0.53), the targeted bodily sensations are the most elicited (same with both judges, ρ = 0.84); to try on Rotator |
 | Enrich the existing knowledge graph with the LLM scores | Ema | `knowledge_graph/` | idea |
 
 Please update this table in your PRs.
@@ -99,8 +113,10 @@ src/interview_analysis/
     llm_coding/      summaries, scoring, review page, codebook
     topics/          inductive topics: units per answer, clusters, named topics, themes
     features/        embeddings, linguistic features, participant baseline
-    analysis/        mixed models, per-question, topics, predictive
+    analysis/        mixed models, per-question, topics, predictive, theme dynamics
     knowledge_graph/ enrichment of the existing KG
+scripts/        command-line steps run outside the notebooks (e.g. the LLM runs of notebook 06)
+    izar/            jobs for the EPFL Izar GPU cluster
 tests/
 data/           NOT in git (see below)
 outputs/        NOT in git
