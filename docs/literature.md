@@ -21,7 +21,7 @@ Mostly for the LLM-assisted coding idea for now. Add yours. TODO (Ema): find pro
 
 ## Human validation: agreement between coders
 
-The procedure of notebook 04 (practice round together, then each codes the same sample alone, agreement, consensus) is the usual intercoder reliability procedure of content analysis.
+The procedure of notebook 09 (practice round together, then each codes the same sample alone, agreement, consensus) is the usual intercoder reliability procedure of content analysis.
 
 - **O'Connor & Joffe (2020).** Intercoder Reliability in Qualitative Research: Debates and Practical Guidelines. *International Journal of Qualitative Methods* 19. https://doi.org/10.1177/1609406919899220
   Practical guide: codebook, coders trained on a few examples, independent coding of the same subset, agreement, then disagreements resolved together. Enough to cite for our procedure.

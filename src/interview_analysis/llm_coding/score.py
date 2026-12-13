@@ -35,7 +35,7 @@ from interview_analysis.llm_coding.schema import (
 from interview_analysis.llm_coding.summarize import group_by_interview
 
 # output tokens one dimension costs (quote, rationale, status, score): median 45, 95th
-# percentile 67 with qwen2.5:7b on 156 answers (notebooks/05_mohamed_prompt-ablation.ipynb)
+# percentile 67 with qwen2.5:7b on 156 answers (notebooks/08_mohamed_prompt-ablation.ipynb)
 TOKENS_PER_DIMENSION = 70
 
 

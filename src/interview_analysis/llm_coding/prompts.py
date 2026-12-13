@@ -254,5 +254,40 @@ def summary_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> st
     return _hash(SUMMARY_TEMPLATE_VERSION, summary_system_prompt(llm_cfg), str(study.get("blind")))
 
 
+# ---------------------------------------------------------------- topic summaries
+
+# one short summary per interview and topic, from the answers coded > 0 for that topic only
+# (not the whole interview: with the whole context the model mixed things up)
+TOPIC_SUMMARY_TEMPLATE_VERSION = "v1"
+
+
+def topic_summary_system_prompt() -> str:
+    return """You summarize what one participant of a research interview says about one topic.
+You get the topic's definition and the participant's answers that mention it. These answers
+often talk about other things too: leave those out.
+Write at most 2 sentences (under 60 words), in the third person ("the participant..."):
+- Only what these answers say about THIS topic. Nothing about other topics, no
+  interpretation, no score, nothing added.
+- Say how they describe it (what it felt like, when, how strong), close to their own words.
+- "[...]" marks words removed on purpose: do not guess them.
+Return only the summary text."""
+
+
+def topic_summary_user_prompt(
+    dim: dict[str, Any], pairs: list[dict[str, Any]], study: dict[str, Any]
+) -> str:
+    lines = [f"TOPIC: {dim['name']}", f"Definition: {_one_line(dim.get('definition', ''))}",
+             "", "ANSWERS ABOUT THIS TOPIC:"]
+    for p in pairs:
+        lines.append(f"Interviewer: {redact(p['question'], study) or '(nothing)'}")
+        lines.append(f"Participant: {redact(p['answer'], study)}")
+    return "\n".join(lines)
+
+
+def topic_summary_prompt_version(dim: dict[str, Any], study: dict[str, Any]) -> str:
+    return _hash(TOPIC_SUMMARY_TEMPLATE_VERSION, topic_summary_system_prompt(), dim["name"],
+                 _one_line(dim.get("definition", "")), str(study.get("blind")))
+
+
 def _hash(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:10]

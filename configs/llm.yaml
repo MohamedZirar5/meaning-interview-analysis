@@ -25,7 +25,7 @@ stability:
 
 # what the model sees along with each answer
 # With the interview summary and the 2 previous exchanges, the 7b model took half of its
-# quotes from them instead of the answer, so they are off (notebooks/05_mohamed_prompt-ablation.ipynb).
+# quotes from them instead of the answer, so they are off (notebooks/08_mohamed_prompt-ablation.ipynb).
 # The experiment `with_context` keeps the old setting.
 context:
   previous_exchanges: 0    # 0 = only the question and the answer, else 1 or 2 previous Q/A pairs
@@ -55,7 +55,7 @@ scoring:
   reasoning_first: true # quote and rationale before the score; false = score first
 
 # Prompt experiments, compared to the settings above in
-# notebooks/05_mohamed_prompt-ablation.ipynb. Run one with `score --experiment <name>`,
+# notebooks/08_mohamed_prompt-ablation.ipynb. Run one with `score --experiment <name>`,
 # it only changes what is written here.
 experiments:
   zero_shot: # few-shot vs zero-shot in-context learning

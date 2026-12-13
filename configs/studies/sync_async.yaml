@@ -107,7 +107,7 @@ blind:
   redaction: "[...]"
 
 # Interviews used to tune a prompt: never in a validation sample (topics validation-sheet,
-# notebooks/04_mohamed_llm-validation.ipynb). Always both interviews of a participant.
+# notebooks/09_mohamed_llm-validation.ipynb). Always both interviews of a participant.
 # The case doesn't matter (the file names are VM05-1-Sync on some machines, VM05-1-sync on others).
 # - VM05, VM06, VM07: tuned the topic extraction prompt (topics/, 2026-12-04)
 # - VM05, VM07, VM24, VM42: tuned the scoring prompt (llm_coding), picked for variety:
@@ -127,7 +127,7 @@ pilot_interviews:
 
 # Check set (`--check`): drawn at random (seed 0) from the other participants. Not scored
 # or read while tuning, only once at the end to see if the prompt still works on new people.
-# Both lists are left out of the human validation sample (notebooks/04_mohamed_llm-validation.ipynb).
+# Both lists are left out of the human validation sample (notebooks/09_mohamed_llm-validation.ipynb).
 check_interviews:
   - VM33-1-Sync
   - VM33-2-Async
@@ -277,7 +277,7 @@ coding_dimensions:
   - Participant describes general observations of lakes or beaches rather than their personal sensation
     of being there.
   # the 7b model copied this example as the quote of 57 answers that never said it (full run
-  # 2026-12-09). The quote check catches it, and those scores count as 0 in notebooks 04 and 06.
+  # 2026-12-09). The quote check catches it, and those scores count as 0 in notebooks 09 and 10.
   # For a new prompt, an example less close to the definition may be safer.
   examples:
   - question: Where did you feel you were?

@@ -502,3 +502,109 @@ def test_too_many_dimensions_stop_before_the_run(tmp_path, pairs):
         score_answers(pairs, {**STUDY, "coding_dimensions": many}, LLM, FakeChat(),
                       tmp_path / "s.jsonl", {}, log=lambda _: None)
 
+
+
+# ---------------------------------------------------------------- results per interview, export
+
+
+def test_a_made_up_quote_counts_as_zero():
+    from interview_analysis.llm_coding.results import main_codes
+
+    code = {"quote": "I flew over the lake", "rationale": "x", "status": "lived", "score": 3}
+    row = {"answer_id": "VM99-1-Sync#000", "model": "m", "prompt_version": "v", "run": 0,
+           "codes": {"sensation_of_floating": code},
+           "quote_match": {"sensation_of_floating": "not_found"}}
+    codes = main_codes([row], "m", "v", ["sensation_of_floating"])
+    assert codes["VM99-1-Sync#000"]["sensation_of_floating"]["score"] == 0
+    row["quote_match"]["sensation_of_floating"] = "fuzzy"
+    assert main_codes([row], "m", "v", ["sensation_of_floating"])[
+        "VM99-1-Sync#000"]["sensation_of_floating"]["score"] == 3
+    assert main_codes([row], "other-model", "v", ["sensation_of_floating"]) == {}
+
+
+def test_topic_table_and_topic_summaries(tmp_path, pairs):
+    from interview_analysis.llm_coding.prompts import scoring_prompt_version
+    from interview_analysis.llm_coding.results import main_codes, mentions, topic_table
+    from interview_analysis.llm_coding.summarize import load_topic_summaries, summarize_topics
+
+    chat = FakeChat()
+    dims = dimension_names(STUDY)
+    version = scoring_prompt_version(STUDY, LLM)
+    score_answers(pairs, STUDY, LLM, chat, tmp_path / "scores.jsonl", {}, log=lambda _: None)
+    codes = main_codes(read_jsonl(tmp_path / "scores.jsonl"), chat.model, version, dims)
+
+    table = topic_table(pairs, codes, dims)
+    assert len(table) == len(dims)  # one interview, one row per topic
+    row = next(r for r in table if r["topic"] == "sensation_of_body_disconnection")
+    assert (row["level"], row["mentions"], row["answers"], row["share_pct"], row["rank"]) == (2, 1, 2, 50.0, 1)
+    assert row["best_quote"] == "Yes, a bit, for a few seconds"
+    assert row["condition"] == "sync" and row["order"] == 1
+    other = next(r for r in table if r["topic"] == "sensation_of_floating")
+    assert (other["level"], other["mentions"], other["rank"]) == (0, 0, None)
+
+    # one summary, only from the answer that mentions the topic
+    found = mentions(pairs, codes, dims)
+    assert list(found) == [("VM99-1-Sync", "sensation_of_body_disconnection")]
+    path = tmp_path / "topic_summaries.jsonl"
+    chat.calls.clear()
+    assert summarize_topics(found, STUDY, LLM, chat, path, version, log=lambda _: None) == 1
+    user = chat.calls[0]["messages"][1]["content"]
+    assert "Yes, a bit" in user and "It was calm" not in user
+    assert summarize_topics(found, STUDY, LLM, chat, path, version, log=lambda _: None) == 0
+    # other scores, other answers: the summary is made again
+    assert summarize_topics(found, STUDY, LLM, chat, path, "other", log=lambda _: None) == 1
+    summaries = load_topic_summaries(path, chat.model, STUDY, version)
+    assert list(summaries.values()) == ["The participant describes a calm lake."]
+
+
+def test_export_command_writes_the_excel_file(tmp_path, monkeypatch, pairs):
+    from argparse import Namespace
+
+    from openpyxl import load_workbook
+
+    from interview_analysis.llm_coding.__main__ import cmd_export
+    from interview_analysis.llm_coding.io import write_jsonl
+    from interview_analysis.llm_coding.prompts import scoring_prompt_version
+    from interview_analysis.llm_coding.results import main_codes, mentions
+    from interview_analysis.llm_coding.summarize import summarize_topics
+
+    monkeypatch.setenv("INTERVIEW_OUTPUTS_ROOT", str(tmp_path))
+    out = tmp_path / STUDY["name"]
+    out.mkdir()
+    write_jsonl(out / "qa_pairs.jsonl", pairs)
+    chat = FakeChat()
+    args = Namespace(model=chat.model, out=None)
+    with pytest.raises(SystemExit, match="run `score` first"):
+        cmd_export(args, STUDY, LLM)
+    score_answers(pairs, STUDY, LLM, chat, out / "llm_scores.jsonl", {}, log=lambda _: None)
+    dims = dimension_names(STUDY)
+    version = scoring_prompt_version(STUDY, LLM)
+    codes = main_codes(read_jsonl(out / "llm_scores.jsonl"), chat.model, version, dims)
+    summarize_topics(mentions(pairs, codes, dims), STUDY, LLM, chat,
+                     out / "topic_summaries.jsonl", version, log=lambda _: None)
+
+    cmd_export(args, STUDY, LLM)
+    wb = load_workbook(out / "coding_results.xlsx")
+    assert wb.sheetnames == ["interviews", "answers", "README"]
+    rows = list(wb["interviews"].iter_rows(values_only=True))
+    header = rows[0]
+    assert header[:5] == ("interview", "participant", "condition", "order", "topic")
+    by_topic = {r[header.index("topic")]: dict(zip(header, r)) for r in rows[1:]}
+    assert len(by_topic) == len(dims)
+    r = by_topic["sensation_of_body_disconnection"]
+    assert (r["level"], r["share_pct"], r["rank"]) == (2, 50, 1)  # numbers, not text
+    assert r["summary"] == "The participant describes a calm lake."
+    assert by_topic["sensation_of_floating"]["summary"] == "not mentioned"
+    answers = list(wb["answers"].iter_rows(values_only=True))
+    assert len(answers) == 3  # header + 2 answers, the filler is left out
+    readme = [c for (c,) in wb["README"].iter_rows(values_only=True) if c]
+    assert any("Not done yet" in line for line in readme)
+    assert any("### sensation_of_floating" in line for line in readme)  # the codebook
+
+    # once the validation is done (notebook 09), the README tab shows the decision
+    (out / "validation").mkdir()
+    (out / "validation" / "decision.csv").write_text(
+        "dimension,n_present,humans,model,decision\nsensation_of_floating,12,0.8,0.75,keep\n")
+    cmd_export(args, STUDY, LLM)
+    readme = [c for (c,) in load_workbook(out / "coding_results.xlsx")["README"].iter_rows(values_only=True) if c]
+    assert "sensation_of_floating: keep (humans 0.8, model 0.75)" in readme

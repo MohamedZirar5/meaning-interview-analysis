@@ -85,7 +85,7 @@ def user_prompt(pair, previous, summary, study, earlier_question=None):
 def context_settings(llm_cfg):
     """What the extraction sees besides the answer: `topics.context`, else the shared `context`.
 
-    The scoring turned its context off (notebooks/05_mohamed_prompt-ablation.ipynb), the
+    The scoring turned its context off (notebooks/08_mohamed_prompt-ablation.ipynb), the
     extraction was tuned with it, so it has its own and the two don't change each other.
     """
     return {**llm_cfg.get("context", {}), **(llm_cfg.get("topics", {}).get("context") or {})}
