@@ -1,6 +1,8 @@
 # Detach from words to meaning: Interview Analysis
 
-ML4Science project (CS-433, EPFL), project 2. Team: Mohamed, Ema, Christophe.
+ML4Science project (CS-433, EPFL), project 2, in collaboration with the Laboratory of Cognitive Neuroscience (LNCO) at EPFL, which ran the studies and provided the interviews. Many thanks to Bruno Herbelin for his supervision.
+
+Team: Mohamed Zirar, Ema Greganova, Christophe Bitar (mohamed.zirar@epfl.ch, ema.greganova@epfl.ch, christophe.bitar@epfl.ch).
 
 Participants of virtual reality studies on out-of-body experiences were interviewed after each session. In the main study, Sync/Async, every participant went through both conditions in random order, with the same interview after each session. We ask whether the form of the questions, the condition and the session order leave a trace in what people say: first with features of the transcripts (timing, words, sentiment), then with a local LLM that reads each answer with its question. Nothing about a study is hardcoded, it all lives in a study config, so the same code runs on other within-subject interview studies (we also used it on a second study, Rotator).
 
