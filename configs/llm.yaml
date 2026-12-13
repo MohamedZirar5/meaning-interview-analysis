@@ -24,13 +24,20 @@ stability:
   temperature: 0.3
 
 # what the model sees along with each answer
+# With the interview summary and the 2 previous exchanges, the 7b model took half of its
+# quotes from them instead of the answer, so they are off (notebooks/08_mohamed_prompt-ablation.ipynb).
+# The experiment `with_context` keeps the old setting.
 context:
-  previous_exchanges: 2    # 1 or 2 previous Q/A pairs
-  use_interview_summary: true
+  previous_exchanges: 0    # 0 = only the question and the answer, else 1 or 2 previous Q/A pairs
+  use_interview_summary: false
+  # 0 = off. Else, when the interviewer said this many words or less ("No worries."), the
+  # last longer question is added to the question. Only the question, no answer to copy.
+  short_question_words: 0
 
 summary:
   max_words: 150           # max length given in prompt
   num_ctx: 16384           # whole interview goes in, needs a big window
+  max_output_tokens: 800 # a summary is ~200 tokens, this only stops a model that loops
 
 scoring:
   scale: [0, 4]
@@ -40,7 +47,40 @@ scoring:
   # denied: "no, that never happened..."
   # absent: not mentioned
   num_ctx: 8192            # Ollama's default is small and truncates silently
+  # an answer is a few hundred tokens. Without a limit a model that starts repeating
+  # itself never stops (Ollama shifts the context), with it the answer is saved as an error
+  max_output_tokens: 1500
   fuzzy_quote_threshold: 0.9
+  few_shot: true # false = codebook without the worked examples (zero-shot)
+  reasoning_first: true # quote and rationale before the score; false = score first
+
+# Prompt experiments, compared to the settings above in
+# notebooks/08_mohamed_prompt-ablation.ipynb. Run one with `score --experiment <name>`,
+# it only changes what is written here.
+experiments:
+  zero_shot: # few-shot vs zero-shot in-context learning
+    scoring: {few_shot: false}
+  score_first: # chain of thought: the score is written before the reasoning
+    scoring: {reasoning_first: false}
+  with_context: # the default before 2026-12-07: interview summary + 2 previous exchanges
+    context: {previous_exchanges: 2, use_interview_summary: true}
+  earlier_question: # middle ground: the earlier question when the current one is a few words
+    context: {short_question_words: 6} # same rule as the topics extraction (topics/)
+
+# inductive topic exploration (src/interview_analysis/topics/)
+# The model gets a definition of what a unit is (topics/prompt.txt), never a topic list.
+topics:
+  # its own context: the extraction was tuned with the summary and 2 previous exchanges,
+  # the scoring turned them off (`context` above), each keeps what it was tested with
+  context: {previous_exchanges: 2, use_interview_summary: true}
+  num_ctx: 8192
+  fuzzy_quote_threshold: 0.9
+  embedding_model: nomic-embed-text   # ollama pull nomic-embed-text
+  embedding_prefix: "clustering: "    # nomic expects a task prefix
+  distance_threshold: 0.7             # choose with `topics cluster --sweep`
+  min_participants: 3                 # a topic needs this many different participants
+  min_units: 3
+  theme_threshold: null               # higher cut for themes: choose with `topics themes --sweep`
 
 validation:
   n_human_coded: 80        # ~80-100, stratified (see docs/coding_protocol.md)

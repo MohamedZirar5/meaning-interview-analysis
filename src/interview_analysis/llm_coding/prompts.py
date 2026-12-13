@@ -13,6 +13,8 @@ import hashlib
 import re
 from typing import Any
 
+from interview_analysis.preprocessing.qa_pairs import asks_something
+
 # bump when the wording of the templates below changes (separate, so that changing the
 # scoring rules does not invalidate the summaries)
 TEMPLATE_VERSION = "v2"  # scoring
@@ -80,25 +82,32 @@ def _example_lines(ex: dict[str, Any]) -> list[str]:
     return out
 
 
-def _dimension_lines(d: dict[str, Any], default_levels: dict[Any, Any]) -> list[str]:
+def _dimension_lines(
+    d: dict[str, Any], default_levels: dict[Any, Any], examples: bool = True
+) -> list[str]:
     levels = d.get("levels") or default_levels
     out = ["", f"### {d['name']}", "", f"Definition: {_one_line(d.get('definition', 'TODO'))}"]
     out += _bullets("Counts", d.get("includes"))
     out += _bullets("Does not count", d.get("excludes"))
     out += _bullets("Score levels", [f"{k}: {v}" for k, v in levels.items()])
-    for ex in d.get("examples") or []:
+    for ex in (d.get("examples") or []) if examples else []:
         out += _example_lines(ex)
     return out
 
 
-def render_codebook(study: dict[str, Any], statuses: list[str] | None = None) -> str:
-    """Markdown codebook: status definitions + one section per dimension."""
+def render_codebook(
+    study: dict[str, Any], statuses: list[str] | None = None, examples: bool = True
+) -> str:
+    """Markdown codebook: status definitions + one section per dimension.
+
+    examples=False leaves out the worked examples (zero-shot instead of few-shot).
+    """
     statuses = statuses or list(STATUS_DEFINITIONS)
     default_levels = study.get("score_levels") or {}
     out = ["### Status (for each dimension)", ""]
     out += [f"- **{s}**: {STATUS_DEFINITIONS.get(s, '')}" for s in statuses]
     for d in study.get("coding_dimensions", []):
-        out += _dimension_lines(d, default_levels)
+        out += _dimension_lines(d, default_levels, examples)
     return "\n".join(out)
 
 
@@ -134,7 +143,7 @@ Rules:
 
 CODING PROTOCOL
 
-{render_codebook(study, scoring.get("status"))}
+{render_codebook(study, scoring.get("status"), scoring.get("few_shot", True))}
 
 Return JSON only, with one entry for each dimension: {dims}."""
 
@@ -152,27 +161,59 @@ ANSWER TO CODE:
 Participant: {answer}"""
 
 
+# An interviewer turn this short that is not a question ("No worries.", "At the end.") is not
+# the real question: the participant is still answering an earlier one. Same idea as topics/,
+# but a short question ("And how did you feel?") is a real question and keeps it alone.
+EARLIER_QUESTION_NOTE = ("\n(Only a short prompt to go on. The question the participant is "
+                         'still answering was: "{question}")')
+
+
+def earlier_question(answers: list[dict[str, Any]], i: int, max_words: int) -> str | None:
+    """If the question of answers[i] is short (max_words or less) and doesn't ask anything,
+    the last longer question before it."""
+    question = answers[i]["question"]
+    if not max_words or len(question.split()) > max_words or asks_something(question):
+        return None
+    for p in reversed(answers[:i]):
+        if len(p["question"].split()) > max_words:
+            return p["question"]
+    return None
+
+
 def scoring_user_prompt(
     pair: dict[str, Any],
-    previous: list[dict[str, Any]],
+    previous: list[dict[str, Any]] | None,
     summary: str | None,
     study: dict[str, Any],
+    earlier: str | None = None,
 ) -> str:
+    """previous / summary = None: not given to the model (not the same as the start of the interview).
+
+    earlier: the question the participant is still answering, when the current one is short.
+    """
+    question = redact(pair["question"], study) or "(nothing)"
+    if earlier:
+        question += EARLIER_QUESTION_NOTE.format(question=redact(earlier, study))
     prev = "\n".join(
         f"Interviewer: {redact(p['question'], study) or '(nothing)'}\n"
         f"Participant: {redact(p['answer'], study)}"
-        for p in previous
+        for p in previous or []
     )
     return SCORING_USER_TEMPLATE.format(
-        summary=summary or "(none)",
-        previous=prev or "(none, this is the start of the interview)",
-        question=redact(pair["question"], study) or "(nothing)",
+        summary=summary or "(not given)",
+        previous=prev or ("(not given)" if previous is None else "(none, this is the start of the interview)"),
+        question=question,
         answer=redact(pair["answer"], study),
     )
 
 
 def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> str:
     ctx = llm_cfg.get("context", {})
+    # the JSON field order is not in the prompt text, so it is added here, only when it
+    # is not the default (the versions of the runs made before this switch stay the same)
+    order = [] if llm_cfg.get("scoring", {}).get("reasoning_first", True) else ["score_first"]
+    short = ctx.get("short_question_words") or 0  # same idea: only when it is on
+    earlier = [EARLIER_QUESTION_NOTE, f"short_question_words={short}", "not_a_question"] if short else []
     return _hash(
         TEMPLATE_VERSION,
         scoring_system_prompt(study, llm_cfg),
@@ -180,6 +221,8 @@ def scoring_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> st
         str(ctx.get("previous_exchanges")),
         str(ctx.get("use_interview_summary")),
         str(study.get("blind")),
+        *order,
+        *earlier,
     )
 
 
@@ -209,6 +252,41 @@ def summary_user_prompt(pairs: list[dict[str, Any]], study: dict[str, Any]) -> s
 def summary_prompt_version(study: dict[str, Any], llm_cfg: dict[str, Any]) -> str:
     # "v1" was hashed under the name TEMPLATE_VERSION, the value is what counts
     return _hash(SUMMARY_TEMPLATE_VERSION, summary_system_prompt(llm_cfg), str(study.get("blind")))
+
+
+# ---------------------------------------------------------------- topic summaries
+
+# one short summary per interview and topic, from the answers coded > 0 for that topic only
+# (not the whole interview: with the whole context the model mixed things up)
+TOPIC_SUMMARY_TEMPLATE_VERSION = "v1"
+
+
+def topic_summary_system_prompt() -> str:
+    return """You summarize what one participant of a research interview says about one topic.
+You get the topic's definition and the participant's answers that mention it. These answers
+often talk about other things too: leave those out.
+Write at most 2 sentences (under 60 words), in the third person ("the participant..."):
+- Only what these answers say about THIS topic. Nothing about other topics, no
+  interpretation, no score, nothing added.
+- Say how they describe it (what it felt like, when, how strong), close to their own words.
+- "[...]" marks words removed on purpose: do not guess them.
+Return only the summary text."""
+
+
+def topic_summary_user_prompt(
+    dim: dict[str, Any], pairs: list[dict[str, Any]], study: dict[str, Any]
+) -> str:
+    lines = [f"TOPIC: {dim['name']}", f"Definition: {_one_line(dim.get('definition', ''))}",
+             "", "ANSWERS ABOUT THIS TOPIC:"]
+    for p in pairs:
+        lines.append(f"Interviewer: {redact(p['question'], study) or '(nothing)'}")
+        lines.append(f"Participant: {redact(p['answer'], study)}")
+    return "\n".join(lines)
+
+
+def topic_summary_prompt_version(dim: dict[str, Any], study: dict[str, Any]) -> str:
+    return _hash(TOPIC_SUMMARY_TEMPLATE_VERSION, topic_summary_system_prompt(), dim["name"],
+                 _one_line(dim.get("definition", "")), str(study.get("blind")))
 
 
 def _hash(*parts: str) -> str:

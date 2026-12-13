@@ -106,10 +106,43 @@ blind:
     - '\b(first|second|1st|2nd)\s+(condition|session|trial)\b'
   redaction: "[...]"
 
+# Interviews used to tune a prompt: never in a validation sample (topics validation-sheet,
+# notebooks/09_mohamed_llm-validation.ipynb). Always both interviews of a participant.
+# The case doesn't matter (the file names are VM05-1-Sync on some machines, VM05-1-sync on others).
+# - VM05, VM06, VM07: tuned the topic extraction prompt (topics/, 2026-12-04)
+# - VM05, VM07, VM24, VM42: tuned the scoring prompt (llm_coding), picked for variety:
+#   2 Sync first, 2 Async first, talkative and terse
+# Also what `--pilot` (summarize / score) and `review` run on.
+pilot_interviews:
+  - VM05-1-Sync
+  - VM05-2-Async
+  - VM06-1-Sync
+  - VM06-2-Async
+  - VM07-1-Async
+  - VM07-2-Sync
+  - VM24-1-Sync
+  - VM24-2-Async
+  - VM42-1-Async
+  - VM42-2-Sync
+
+# Check set (`--check`): drawn at random (seed 0) from the other participants. Not scored
+# or read while tuning, only once at the end to see if the prompt still works on new people.
+# Both lists are left out of the human validation sample (notebooks/09_mohamed_llm-validation.ipynb).
+check_interviews:
+  - VM33-1-Sync
+  - VM33-2-Async
+  - VM35-1-Sync
+  - VM35-2-Async
+  - VM09-1-Async
+  - VM09-2-Sync
+
 # ---------------------------------------------------------------------------
 # Coding protocol. Single source of truth: the LLM prompt AND the human
 # codebook are generated from this (llm_coding/prompts.py).
-# Everything below is a DRAFT (status: draft) - Ema to rewrite + discuss.
+# The dimensions are 7 of Ema's topics (topics/, `topics dimensions`, 2026-12-08), the ones
+# mentioned by at least 29 of the 39 participants. Definitions, includes and excludes are hers,
+# unchanged. The examples are ours, moved from the first drafts (floating, bodily_dissolution,
+# presence) to the topic that matches.
 # ---------------------------------------------------------------------------
 
 # default anchors, a dimension can override them with its own `levels`
@@ -121,110 +154,135 @@ score_levels:
   4: Intense, vivid, or presented as central to the experience.
 
 coding_dimensions:
-  # First ideas
-  - name: floating
-    status: draft
-    definition: >
-      The participant describes a sensation of floating, weightlessness, drifting,
-      or being suspended, as something felt in their own body.
-    includes:
-      - feeling light, weightless, suspended, drifting, carried
-      - a "yes" to a question about floating, when the answer confirms it was felt
-    excludes:
-      - describing objects that float in the scene, without a bodily feeling
-      - only repeating the interviewer's word without confirming it
-      # DECIDE: light-headed / dizzy = floating or not?
-      - feeling light-headed or dizzy, unless the BODY itself is described as light or weightless
-      # DECIDE: body moving up and down with the breath / the scene = floating or not?
-      - the body moving up and down (breathing, rocking), unless described as floating or drifting
-      - being outside one's body or disconnected from it (that is bodily_dissolution)
-    examples:
-      - question: Did you have a feeling of floating?
-        answer: Yeah, like I was drifting slowly, the whole time almost.
-        score: 3
-        status: lived
-        quote: like I was drifting slowly, the whole time almost
-        why: Clear, sustained bodily feeling of drifting.
-      - question: How did your body feel?
-        answer: A bit dizzy at the start, then normal.
-        score: 0
-        status: absent
-        quote: ""
-        why: Dizziness is not floating; the body is not described as light or weightless.
-
-  - name: bodily_dissolution
-    status: draft
-    definition: >
-      The participant describes losing the sense of their own body or of its limits:
-      the body feels absent, blurred, merged with the surroundings, not their own, or
-      they feel outside of it / disconnected from it.
-    includes:
-      - not feeling one's body, body disappearing, boundaries dissolving
-      - feeling outside of it / out of the body, when confirmed in the answer
-      - feeling disconnected from one's body, or seeing the body as not oneself
-    excludes:
-      - simple relaxation or numbness from sitting still, without loss of boundaries
-      - floating or lightness alone (that is floating, it does not imply dissolution)
-      - feeling MORE aware of or more connected to one's body (that is the opposite)
-    examples:
-      - question: Did it ever feel like you were outside of it?
-        answer: Yes, a bit, for a few seconds. It was strange but nice.
-        score: 2
-        status: lived
-        quote: Yes, a bit, for a few seconds
-        why: >
-          No body words in the answer, but read with the question it confirms a brief,
-          lived experience of being outside the body.
-      - question: Did you feel like you were floating?
-        answer: Yes, I was floating the whole time.
-        score: 0
-        status: absent
-        quote: ""
-        why: Floating only; nothing about losing the body or its limits (code it under floating).
-
-  - name: presence
-    status: draft
-    definition: >
-      The participant describes feeling "there", inside the scene or the place shown,
-      as opposed to feeling in the lab / looking at a screen. It is about the PLACE,
-      not about the body.
-    includes:
-      - being there, being in the place, forgetting the room or the lab
-    excludes:
-      - describing what the scene looked like, without saying they felt in it
-      - being in / outside / disconnected from one's body (that is bodily_dissolution,
-        it says nothing about presence)
-      # DECIDE: mindfulness sense of "present in the moment" = presence or not?
-      - being "present in the moment" in the mindfulness sense, without being in the place
-    examples:
-      - question: Where did you feel you were?
-        answer: Honestly I forgot I was in the lab, I was by the lake.
-        score: 3
-        status: lived
-        quote: I forgot I was in the lab, I was by the lake
-        why: Clearly felt in the place instead of the room.
-
-  - name: calm
-    status: draft
-    definition: >
-      The participant describes feeling calm, relaxed, peaceful, or at ease.
-    includes:
-      - relaxed, peaceful, calm, quiet inside, at ease, slowing down
-      # DECIDE: being freed from one's thoughts = calm or not?
-      - feeling free from one's thoughts, when described as peaceful or relieving
-    excludes:
-      - describing the scene as calm (a calm lake) without saying they felt calm
-      # DECIDE: sleepy = calm or not?
-      - only sleepy or drowsy, without saying they felt calm or relaxed
-      - indifference, feeling nothing special (that is absent, not denied)
-      - only being more comfortable physically (position, temperature), without calm
-    
-    # to continue this with another example....
-    #examples:
-    #  - question: 
-    #    answer: 
-    #    score: 
-    #    status: 
-    #    quote: 
-    #    why: 
-
+- name: sensation_of_floating
+  status: draft
+  topic_id: t02
+  definition: This topic covers experiences where participants describe feeling buoyant, weightless, or
+    as if they are rising and moving with water, regardless of actual physical motion.
+  includes:
+  - Participant explicitly uses words like 'floating', 'float', or 'rise'.
+  - Description focuses on the physical sensation of buoyancy or weightlessness.
+  - Context involves movement through water or a similar medium.
+  excludes:
+  - The experience describes being in a different location without the core floating sensation (e.g.,
+    'somewhere else').
+  - The focus is on spatial displacement rather than the feeling of buoyancy.
+  examples:
+  - question: Did you have a feeling of floating?
+    answer: Yeah, like I was drifting slowly, the whole time almost.
+    score: 3
+    status: lived
+    quote: like I was drifting slowly, the whole time almost
+    why: Clear, sustained bodily feeling of drifting.
+  - question: How did your body feel?
+    answer: A bit dizzy at the start, then normal.
+    score: 0
+    status: absent
+    quote: ''
+    why: Dizziness is not floating; the body is not described as light or weightless.
+- name: recognition_of_self_in_image
+  status: draft
+  topic_id: t03
+  definition: This topic covers any passage where the participant identifies a visual representation,
+    projected figure, or screen image as their own body or self, including when they acknowledge it is
+    a projection, picture, or computer-generated version of themselves.
+  includes:
+  - Participant states the image/figure is 'me' or 'myself'
+  - Participant uses phrases like 'this is my body' or 'that is me'
+  - Participant confirms the visual representation matches their identity
+  - Participant identifies the figure as 'me' while labelling it a projection, picture, shadow or computerized
+    version
+  excludes:
+  - Participant treats the picture and their actual body as separate, without identifying the picture
+    as self
+  - Participant discusses the physical body as the 'true self' while rejecting the image
+- name: body_location_awareness
+  status: draft
+  topic_id: t04
+  definition: 'This topic covers experiences where participants describe where they feel located: sensing
+    their physical body and feeling inside it (or denying being outside it), and their felt spatial position
+    (above, here, behind, several places, no specific place), including uncertainty about it.'
+  includes:
+  - Participant confirms feeling their physical body
+  - Participant states they are inside their own body
+  - Participant denies being outside their physical form
+  - Participant describes a specific felt location (e.g., above, here, behind)
+  - Participant expresses difficulty pinpointing their location, or feels in several places or no place
+  excludes:
+  - Description focuses on visual details rather than proprioceptive sensation
+- name: sensation_of_body_disconnection
+  status: draft
+  topic_id: t06
+  definition: This topic covers experiences where participants describe feeling detached, separated, or
+    disconnected from their physical body or self, including instances where they explicitly deny or minimize
+    this sensation.
+  includes:
+  - Participant describes feeling separated from the body
+  - Participant states a lack of connection to the physical form
+  - Participant mentions distance or detachment from self
+  excludes:
+  - Experience involves no mention of disconnection at all
+  examples:
+  - question: Did it ever feel like you were outside of it?
+    answer: Yes, a bit, for a few seconds. It was strange but nice.
+    score: 2
+    status: lived
+    quote: Yes, a bit, for a few seconds
+    why: No body words in the answer, but read with the question it confirms a brief, lived experience
+      of being outside (disconnected from) the body.
+  - question: Did you feel like you were floating?
+    answer: Yes, I was floating the whole time.
+    score: 0
+    status: absent
+    quote: ''
+    why: Floating only; nothing about feeling disconnected from the body (code it under sensation_of_floating).
+- name: increased_relaxation
+  status: draft
+  topic_id: t08
+  definition: This topic covers experiences where participants felt a state of relaxation, often noting
+    that they felt more relaxed than during a previous session or describing the depth of their calmness.
+  includes:
+  - Participant describes feeling relaxed.
+  - Participant notes an increase in relaxation compared to a prior time.
+  - Participant describes deep or complete relaxation.
+  excludes:
+  - Description focuses on movement mechanics rather than the resulting calm state.
+- name: cessation_and_loss_of_thoughts
+  status: draft
+  topic_id: t12
+  definition: This topic covers experiences where the participant observes a decrease in, loss of, or
+    inability to sustain mental activity and specific thoughts during the event.
+  includes:
+  - Reports thoughts stopping, vanishing, or running out
+  - Notes an absence of specific or general thoughts
+  - Describes difficulty maintaining or holding onto thoughts
+  excludes:
+  - Describes actively working hard to keep the mind active
+  - Mentions intentionally avoiding or suppressing specific thoughts
+  - States being absorbed in or 'in' their thoughts
+- name: sensation_of_being_in_the_lake
+  status: draft
+  topic_id: t28
+  definition: This topic covers experiences where participants confirm their physical presence, location,
+    or immersive feeling within the virtual lake environment, often describing the sensation of being
+    situated inside the water or at a specific spot within it.
+  includes:
+  - Participant explicitly states they are in, on, or at the lake.
+  - Description focuses on the sensation of physical presence or location within the water.
+  - Quote uses phrases like 'in the lake', 'on the lake', or 'at the lake'.
+  - Experience involves confirming immersion or situating oneself in the environment.
+  excludes:
+  - Participant describes the view as identical to a previous session without noting presence.
+  - Participant notes environmental changes (like movement) without explicitly confirming their own location.
+  - Participant describes general observations of lakes or beaches rather than their personal sensation
+    of being there.
+  # the 7b model copied this example as the quote of 57 answers that never said it (full run
+  # 2026-12-09). The quote check catches it, and those scores count as 0 in notebooks 09 and 10.
+  # For a new prompt, an example less close to the definition may be safer.
+  examples:
+  - question: Where did you feel you were?
+    answer: Honestly I forgot I was in the lab, I was by the lake.
+    score: 3
+    status: lived
+    quote: I forgot I was in the lab, I was by the lake
+    why: Clearly felt in the place instead of the room.
