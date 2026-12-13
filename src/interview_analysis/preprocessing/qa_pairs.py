@@ -48,8 +48,8 @@ def build_qa_pairs(turns, fillers=()):
                 "answer_id": f"{interview}#{index:03d}",
                 "interview_id": interview,
                 "participant": turn.participant,
-                "order": turn.order,
-                "condition": turn.condition,
+                "order": getattr(turn, "order", None), # None for studies with one interview per participant
+                "condition": getattr(turn, "condition", None),
                 "recording": turn.recording,
                 "index": index,
                 "question": question_text,
