@@ -43,7 +43,6 @@ Naming: `NN_name_short-description.ipynb`
 
 Rules:
 
-- **Clear outputs before committing.** Outputs can contain quotes from the interviews. `nbstripout --install` does it automatically.
 - Notebooks are for exploring. Once something works and we want to reuse it, move the code into `src/interview_analysis/` and import it from the notebook.
 - Don't edit someone else's notebook, copy it to a new one.
 
