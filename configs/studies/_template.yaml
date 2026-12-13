@@ -39,5 +39,11 @@ speakers:
 # filler answers we drop during cleaning
 fillers: []
 
+# interview ids used to tune the prompts, kept out of every validation sample
+# (both interviews of a participant, ids exactly as in the data)
+pilot_interviews: []
+# a few other interviews, scored once at the end to check the tuned prompt (`--check`)
+check_interviews: []
+
 # experiences / dimensions for the LLM coding (see docs/coding_protocol.md)
 coding_dimensions: []

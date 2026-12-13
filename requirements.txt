@@ -16,6 +16,7 @@ vaderSentiment
 # LLM coding (local model via Ollama, see configs/llm.yaml)
 ollama>=0.4
 pydantic>=2.6                # structured output schema
+openpyxl                     # Excel sheets for the human coding (validation notebook)
 
 # knowledge graph - not sure yet what the lab pipeline uses, check with them
 networkx>=3.2

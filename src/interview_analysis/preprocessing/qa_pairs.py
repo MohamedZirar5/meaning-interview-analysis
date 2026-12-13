@@ -4,9 +4,10 @@ Works on the turns table from preprocessing/turns.py, after add_metadata, add_ro
 clean_turns. The "question" is everything the interviewer said since the participant's
 previous answer, not only the last sentence (`previous_other` in the raw files often misses
 the actual question). Filler answers ("yeah", "mm-hmm") are kept, flagged with `is_filler`,
-so they still show up as context but can be skipped when scoring. `question_end` is the end
-time of the last interviewer turn before the answer (NaN if it was in another recording), used
-for response latency (features/qa_features.py).
+so they still show up as context but can be skipped when scoring. A "yes" right after a
+real question is not a filler though: "Did you feel like floating?" "Yes." is a confirmation
+and has to be scored. `question_end` is the end time of the last interviewer turn before the
+answer (NaN if it was in another recording), used for response latency (features/qa_features.py).
 
 Shared with Mohamed's per-question analysis (idea 3).
 """
@@ -17,6 +18,11 @@ from interview_analysis.preprocessing.turns import PARTICIPANT, is_filler
 
 PAIR_COLUMNS = ["answer_id", "interview_id", "participant", "order", "condition", "recording",
                 "index", "question", "answer", "start", "end", "is_filler", "question_end"]
+
+
+def asks_something(question):
+    """True if the interviewer's turn ends with a question (relies on the transcript's "?")."""
+    return question.strip().endswith("?")
 
 
 def build_qa_pairs(turns, fillers=()):
@@ -37,6 +43,7 @@ def build_qa_pairs(turns, fillers=()):
                 question.append(turn.text)
                 question_end, question_recording = turn.end, turn.recording
                 continue
+            question_text = " ".join(question)
             pairs.append({
                 "answer_id": f"{interview}#{index:03d}",
                 "interview_id": interview,
@@ -45,11 +52,11 @@ def build_qa_pairs(turns, fillers=()):
                 "condition": turn.condition,
                 "recording": turn.recording,
                 "index": index,
-                "question": " ".join(question),
+                "question": question_text,
                 "answer": turn.text,
                 "start": turn.start,
                 "end": turn.end,
-                "is_filler": is_filler(turn.text, fillers),
+                "is_filler": is_filler(turn.text, fillers) and not asks_something(question_text),
                 "question_end": (
                     question_end if question_recording == turn.recording else float("nan")
                 ),

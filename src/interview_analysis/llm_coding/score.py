@@ -19,6 +19,7 @@ from interview_analysis.llm_coding.client import truncation_warning
 from interview_analysis.llm_coding.io import append_jsonl, read_jsonl
 from interview_analysis.llm_coding.prompts import (
     dimension_names,
+    earlier_question,
     redact,
     scoring_prompt_version,
     scoring_system_prompt,
@@ -32,6 +33,20 @@ from interview_analysis.llm_coding.schema import (
     ollama_schema,
 )
 from interview_analysis.llm_coding.summarize import group_by_interview
+
+# output tokens one dimension costs (quote, rationale, status, score): median 45, 95th
+# percentile 67 with qwen2.5:7b on 156 answers (notebooks/08_mohamed_prompt-ablation.ipynb)
+TOKENS_PER_DIMENSION = 70
+
+
+def check_output_budget(n_dims: int, max_out: int) -> None:
+    """Stop before a run where every answer would be cut at max_output_tokens."""
+    needed = n_dims * TOKENS_PER_DIMENSION
+    if needed > max_out:
+        raise ValueError(
+            f"{n_dims} dimensions need about {needed} output tokens per answer, more than "
+            f"scoring.max_output_tokens ({max_out}): every answer would be cut. Keep fewer "
+            f"dimensions (each one also needs human coding), or raise max_output_tokens.")
 
 
 def run_settings(llm_cfg: dict[str, Any], run: int) -> tuple[float, int]:
@@ -62,12 +77,15 @@ def score_answers(
     if not dims:
         raise ValueError("no coding_dimensions in the study config")
     answer_model = build_answer_model(dims, scoring.get("status", DEFAULT_STATUSES),
-                                      scoring.get("scale", (0, 4)))
+                                      scoring.get("scale", (0, 4)),
+                                      scoring.get("reasoning_first", True))
     schema = ollama_schema(answer_model)
     system = scoring_system_prompt(study, llm_cfg)
     version = scoring_prompt_version(study, llm_cfg)
     temperature, seed = run_settings(llm_cfg, run)
     num_ctx = scoring.get("num_ctx", 8192)
+    max_out = scoring.get("max_output_tokens", 1500)
+    check_output_budget(len(dims), max_out)
     n_prev = ctx.get("previous_exchanges", 2)
     use_summary = ctx.get("use_interview_summary", True)
     threshold = scoring.get("fuzzy_quote_threshold", 0.9)
@@ -78,7 +96,9 @@ def score_answers(
         for r in read_jsonl(out_path)
         if r["run"] == run and r["prompt_version"] == version and r["model"] == model
     }
-    todo = _todo(pairs, done, n_prev, answer_ids, interview_ids)
+
+    todo = _todo(pairs, done, n_prev, answer_ids, interview_ids,
+                 ctx.get("short_question_words") or 0)
     if limit is not None:
         todo = todo[:limit]
     if use_summary:
@@ -87,18 +107,22 @@ def score_answers(
     provenance = {"run": run, "model": model, "model_digest": chat.model_digest(),
                   "prompt_version": version, "temperature": temperature, "seed": seed}
     t_start = time.perf_counter()
-    for n, (pair, previous) in enumerate(todo, 1):
+    for n, (pair, previous, earlier) in enumerate(todo, 1):
         summary = summaries.get(pair["interview_id"]) if use_summary and summaries else None
         res = chat(
             [{"role": "system", "content": system},
-             {"role": "user", "content": scoring_user_prompt(pair, previous, summary, study)}],
+             {"role": "user", "content": scoring_user_prompt(pair, previous, summary, study, earlier)}],
             format=schema,
-            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx},
+            options={"temperature": temperature, "seed": seed, "num_ctx": num_ctx,
+                     "num_predict": max_out},
         )
         row = {"answer_id": pair["answer_id"], **provenance,
                **_check_reply(res.content, answer_model, redact(pair["answer"], study), threshold)}
         row["warnings"] = truncation_warning(res, num_ctx) + row["warnings"]
-        row.update({"prompt_tokens": res.prompt_tokens, "seconds": res.seconds,
+        if row["error"] and res.output_tokens is not None and res.output_tokens >= max_out:
+            row["error"] = f"output cut at {max_out} tokens (the model was probably looping)"
+        row.update({"prompt_tokens": res.prompt_tokens, "output_tokens": res.output_tokens,
+                    "seconds": res.seconds,
                     "created": datetime.now(timezone.utc).isoformat(timespec="seconds")})
         append_jsonl(out_path, row)
 
@@ -107,8 +131,9 @@ def score_answers(
     return len(todo)
 
 
-def _check_summaries(todo: list[tuple[dict[str, Any], Any]], summaries: dict[str, str] | None) -> None:
-    missing = {p["interview_id"] for p, _ in todo} - set(summaries or {})
+def _check_summaries(todo: list[tuple[dict[str, Any], Any, Any]],
+                     summaries: dict[str, str] | None) -> None:
+    missing = {p["interview_id"] for p, *_ in todo} - set(summaries or {})
     if missing:
         raise RuntimeError(f"no summary for {len(missing)} interviews: run `summarize` first "
                            "(or set context.use_interview_summary: false)")
@@ -129,8 +154,10 @@ def _todo(
     n_prev: int,
     answer_ids: set[str] | None,
     interview_ids: list[str] | None,
-) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
-    """Answers still to score, each with its previous exchanges."""
+    short_question_words: int = 0,
+) -> list[tuple[dict[str, Any], list[dict[str, Any]] | None, str | None]]:
+    """Answers still to score, each with its previous exchanges and, if its question is
+    short, the earlier question it answers (None when off)."""
     todo = []
     for iid, ps in group_by_interview(pairs).items():
         if interview_ids is not None and iid not in interview_ids:
@@ -138,7 +165,9 @@ def _todo(
         for i, p in enumerate(ps):
             wanted = answer_ids is None or p["answer_id"] in answer_ids
             if wanted and not p["is_filler"] and p["answer_id"] not in done:
-                todo.append((p, ps[max(0, i - n_prev):i] if n_prev else []))
+                # None: the context is left out on purpose (not the start of the interview)
+                previous = ps[max(0, i - n_prev):i] if n_prev else None
+                todo.append((p, previous, earlier_question(ps, i, short_question_words)))
     return todo
 
 

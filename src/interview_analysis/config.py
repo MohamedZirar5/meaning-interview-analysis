@@ -76,6 +76,38 @@ def load_llm_config(name: str | Path | None = None) -> dict[str, Any]:
     return _read_yaml(_pick_config(CONFIG_DIR, name or "llm"))
 
 
+def with_experiment(llm_cfg: dict[str, Any], name: str | None) -> dict[str, Any]:
+    """The LLM settings with the overrides of one entry of `experiments` merged in."""
+    if not name:
+        return llm_cfg
+    experiments = llm_cfg.get("experiments") or {}
+    if name not in experiments:
+        raise KeyError(f"no experiment '{name}' in the LLM config, known: {sorted(experiments)}")
+
+    def merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = merge(base.get(k) or {}, v) if isinstance(v, dict) else v
+        return out
+
+    return merge(llm_cfg, experiments[name])
+
+
+def match_interview_ids(ids: list[str], pairs: list[dict[str, Any]]) -> list[str]:
+    """The interview ids of the study yaml, spelled as in the data.
+
+    The ids come from the file names, which are not written the same on every machine
+    (VM05-1-Sync on one, VM05-1-sync on another), so the case is ignored. An id that matches
+    nothing stops the command, else a typo would silently select (or leave out) nothing.
+    """
+    known = {p["interview_id"].lower(): p["interview_id"] for p in pairs}
+    unknown = [i for i in ids if i.lower() not in known]
+    if unknown:
+        example = min(known.values()) if known else "run prepare first"
+        raise SystemExit(f"not in the data: {unknown} (e.g. {example})")
+    return [known[i.lower()] for i in ids]
+
+
 def study_data_dir(study: dict[str, Any]) -> Path:
     return data_root() / study["data_dir"]
 

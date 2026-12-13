@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-llm = ["ollama>=0.4", "pydantic>=2.6"]
+llm = ["ollama>=0.4", "pydantic>=2.6", "openpyxl"]
 # experiential themes (analysis/topics.py, notebook 05)
 themes = ["sentence-transformers>=2.7"]
 dev = ["pytest", "ruff", "nbstripout", "jupyter"]
