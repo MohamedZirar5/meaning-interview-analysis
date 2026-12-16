@@ -1,5 +1,3 @@
-# Core stuff. Versions are loose on purpose for now, we'll pin them
-# before the final submission. Keep in sync with pyproject.toml.
 numpy>=1.26
 pandas>=2.1
 scipy>=1.11
@@ -18,7 +16,6 @@ ollama>=0.4
 pydantic>=2.6                # structured output schema
 openpyxl                     # Excel sheets for the human coding (validation notebook)
 
-# knowledge graph - not sure yet what the lab pipeline uses, check with them
 networkx>=3.2
 
 # plots + notebooks

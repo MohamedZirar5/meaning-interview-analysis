@@ -119,9 +119,9 @@ Here the model is told what counts as a piece of experience, but never which exp
 
 ```bash
 python -m interview_analysis.topics extract --study sync_async --model qwen3.5:9b # the experience units of each answer
-python -m interview_analysis.topics cluster --study sync_async --model qwen3.5:9b # similar units become topics
+python -m interview_analysis.topics cluster --study sync_async --model qwen3.5:9b --threshold 0.8 # similar units become topics
 python -m interview_analysis.topics name --study sync_async --model qwen3.5:9b # a name and criteria for each topic
-python -m interview_analysis.topics themes --study sync_async --model qwen3.5:9b # topics grouped into themes
+python -m interview_analysis.topics themes --study sync_async --model qwen3.5:9b --threshold 0.93 # topics grouped into themes
 ```
 
 Use the same `--model` for every step: the results are saved per model.
